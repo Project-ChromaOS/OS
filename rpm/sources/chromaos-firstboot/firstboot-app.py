@@ -11,22 +11,18 @@ import sys
 
 from PyQt6.QtCore import (
     QEasingCurve,
-    QParallelAnimationGroup,
     QPoint,
     QPropertyAnimation,
     Qt,
     QThread,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QFont, QPixmap
+from PyQt6.QtGui import QFont, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QFrame,
-    QGraphicsDropShadowEffect,
-    QGraphicsOpacityEffect,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -155,14 +151,14 @@ STRINGS = {
 
 LIGHT_QSS = """
 QMainWindow, QWidget#Canvas {
-    background-color: #F4F6FA;
+    background-color: #EEF2F7;
     color: #111827;
     font-family: "Noto Sans CJK SC", "Noto Sans", sans-serif;
     font-size: 14px;
 }
 QFrame#Sheet {
     background-color: #FFFFFF;
-    border: 1px solid #E5E9F0;
+    border: 1px solid #D8E0EC;
     border-radius: 22px;
 }
 QFrame#OptionCard {
@@ -326,11 +322,8 @@ def run_cmd(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProces
 
 
 def add_soft_shadow(widget: QWidget, blur: int = 36, dy: int = 10, alpha: int = 24) -> None:
-    eff = QGraphicsDropShadowEffect(widget)
-    eff.setBlurRadius(blur)
-    eff.setOffset(0, dy)
-    eff.setColor(QColor(15, 23, 42, alpha))
-    widget.setGraphicsEffect(eff)
+    """No-op kept for clarity; avoids Qt6 software FBO blur frame drops."""
+    return None
 
 
 def current_network_summary() -> tuple[bool, str]:
@@ -445,51 +438,39 @@ class AnimatedStack(QStackedWidget):
     def __init__(self) -> None:
         super().__init__()
         self._anim_running = False
-        self._group: QParallelAnimationGroup | None = None
+        self._anim: QPropertyAnimation | None = None
 
     def slide_to(self, target_idx: int) -> None:
         cur_idx = self.currentIndex()
-        if target_idx == cur_idx or self._anim_running:
-            self.setCurrentIndex(target_idx)
+        if target_idx == cur_idx:
             return
-        cur_w = self.currentWidget()
+        if self._anim_running and self._anim is not None:
+            self._anim.stop()
+            self._anim_running = False
+
         next_w = self.widget(target_idx)
-        if not cur_w or not next_w:
+        if not next_w:
             self.setCurrentIndex(target_idx)
             return
 
         direction = 1 if target_idx > cur_idx else -1
-        offset = 38 * direction
-        next_w.setGeometry(0, 0, self.width(), self.height())
-        eff = QGraphicsOpacityEffect(next_w)
-        next_w.setGraphicsEffect(eff)
-        eff.setOpacity(0.0)
-
+        offset = 64 * direction
         self.setCurrentIndex(target_idx)
+        next_w.setGeometry(offset, 0, self.width(), self.height())
 
-        anim_pos = QPropertyAnimation(next_w, b"pos", self)
-        anim_pos.setDuration(240)
-        anim_pos.setStartValue(QPoint(offset, 0))
-        anim_pos.setEndValue(QPoint(0, 0))
-        anim_pos.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        anim_op = QPropertyAnimation(eff, b"opacity", self)
-        anim_op.setDuration(240)
-        anim_op.setStartValue(0.0)
-        anim_op.setEndValue(1.0)
-        anim_op.setEasingCurve(QEasingCurve.Type.OutCubic)
-
+        anim = QPropertyAnimation(next_w, b"pos", self)
+        anim.setDuration(175)
+        anim.setStartValue(QPoint(offset, 0))
+        anim.setEndValue(QPoint(0, 0))
+        anim.setEasingCurve(QEasingCurve.Type.OutQuart)
+        self._anim = anim
         self._anim_running = True
-        self._group = QParallelAnimationGroup(self)
-        self._group.addAnimation(anim_pos)
-        self._group.addAnimation(anim_op)
 
         def _done() -> None:
-            next_w.setGraphicsEffect(None)
             self._anim_running = False
 
-        self._group.finished.connect(_done)
-        self._group.start()
+        anim.finished.connect(_done)
+        anim.start()
 
 
 class TouchKeyboard(QWidget):
@@ -609,10 +590,10 @@ class TouchKeyboard(QWidget):
 
     def _animate_height(self, start: int, end: int) -> None:
         self._anim = QPropertyAnimation(self, b"maximumHeight", self)
-        self._anim.setDuration(200)
+        self._anim.setDuration(140)
         self._anim.setStartValue(start)
         self._anim.setEndValue(end)
-        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutQuart)
         self._anim.start()
 
 
