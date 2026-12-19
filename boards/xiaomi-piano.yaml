@@ -26,6 +26,7 @@ boot:
     - loop.max_part=15
     - selinux=0
     - cpuidle.governor=teo
+    - cma=256M
     - console=tty0
   early_modules:
     - phy_qcom_qmp_combo
