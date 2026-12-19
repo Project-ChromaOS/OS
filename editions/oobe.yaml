@@ -6,7 +6,6 @@ packages:
   - cage
   - python3-pyqt6-base
   - qt6-qtwayland
-  - qt6-qtvirtualkeyboard
   - polkit
   - xdg-utils
 optional_packages: []

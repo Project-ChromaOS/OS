@@ -17,7 +17,6 @@ AutoReqProv:    no
 Requires:       cage
 Requires:       python3-pyqt6-base
 Requires:       qt6-qtwayland
-Requires:       qt6-qtvirtualkeyboard
 Requires:       NetworkManager
 Requires:       dnf5
 Requires:       systemd
