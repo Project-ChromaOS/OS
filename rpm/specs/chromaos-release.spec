@@ -42,14 +42,18 @@ EOF
 %posttrans
 if [ -f /usr/lib/os-release ]; then
   sed -i -e 's/^NAME=.*/NAME="ChromaOS"/' \
-         -e 's/^VERSION=.*/VERSION="45 (Desktop)"/' \
-         -e 's/^PRETTY_NAME=.*/PRETTY_NAME="ChromaOS 45 (Fedora Linux Base)"/' \
+         -e 's/^VERSION=.*/VERSION="45"/' \
+         -e 's/^ID=.*/ID=chromaos/' \
+         -e 's/^PRETTY_NAME=.*/PRETTY_NAME="ChromaOS 45"/' \
          -e 's/^LOGO=.*/LOGO=chromaos-logo/' \
-         -e 's/^VARIANT=.*/VARIANT="ARM64 Desktop"/' \
+         -e 's/^VARIANT=.*/VARIANT="Gaming \& Desktop"/' \
          -e 's/^VARIANT_ID=.*/VARIANT_ID=chromaos/' \
-         -e 's|^HOME_URL=.*|HOME_URL="https://code002.xyz"|' /usr/lib/os-release || true
+         -e 's|^HOME_URL=.*|HOME_URL="https://code002.xyz"|' \
+         -e 's|^SUPPORT_URL=.*|SUPPORT_URL="https://github.com/Project-ChromaOS/chromaos-fedora/issues"|' \
+         -e 's|^BUG_REPORT_URL=.*|BUG_REPORT_URL="https://github.com/Project-ChromaOS/chromaos-fedora/issues"|' /usr/lib/os-release || true
+  grep -q '^ID_LIKE=' /usr/lib/os-release && sed -i 's/^ID_LIKE=.*/ID_LIKE="fedora"/' /usr/lib/os-release || echo 'ID_LIKE="fedora"' >> /usr/lib/os-release
   grep -q '^LOGO=' /usr/lib/os-release || echo 'LOGO=chromaos-logo' >> /usr/lib/os-release
-  grep -q '^VARIANT=' /usr/lib/os-release || echo 'VARIANT="ARM64 Desktop"' >> /usr/lib/os-release
+  grep -q '^VARIANT=' /usr/lib/os-release || echo 'VARIANT="Gaming & Desktop"' >> /usr/lib/os-release
   grep -q '^VARIANT_ID=' /usr/lib/os-release || echo 'VARIANT_ID=chromaos' >> /usr/lib/os-release
 fi
 if [ -f /etc/xdg/kcm-about-distrorc ]; then
