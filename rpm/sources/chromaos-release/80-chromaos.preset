@@ -6,6 +6,7 @@ enable systemd-timesyncd.service
 enable piano-early-drm.service
 enable piano-rtc-sync.service
 enable piano-bt-addr.service
+enable piano-backlight-floor.service
 enable piano-touchd.service
 enable piano-irq-affinity.service
 enable piano-perf-tune.service

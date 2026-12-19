@@ -8,6 +8,7 @@ packages:
   - plasma-workspace-wayland
   - sddm
   - sddm-wayland-plasma
+  - sddm-breeze
   - konsole
   - dolphin
   - plasma-nm

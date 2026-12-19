@@ -2,7 +2,7 @@
 
 Name:           chromaos-firstboot
 Version:        1.0
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        ChromaOS touchscreen Wayland out-of-box setup wizard and DE installer
 License:        MIT
 URL:            https://github.com/Project-ChromaOS/chromaos-fedora

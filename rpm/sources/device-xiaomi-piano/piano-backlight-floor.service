@@ -1,0 +1,13 @@
+[Unit]
+Description=Ensure readable minimum display backlight at boot
+DefaultDependencies=no
+After=systemd-udevd.service systemd-backlight@backlight:ktz8866-backlight.service
+Before=plymouth-start.service display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/chromaos/piano-backlight-floor
+
+[Install]
+WantedBy=sysinit.target

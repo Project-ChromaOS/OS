@@ -178,6 +178,21 @@ def bootstrap_rootfs(
             target = edition.get("default_target", "graphical.target")
             chroot_exec(rootfs, ["systemctl", "set-default", target])
 
+            if desktop == "kde":
+                sddm_d = rootfs / "etc" / "sddm.conf.d"
+                sddm_d.mkdir(parents=True, exist_ok=True)
+                (sddm_d / "20-chromaos-autologin.conf").write_text(
+                    f"[Autologin]\nUser={username}\nSession=plasma\nRelogin=false\n",
+                    encoding="utf-8",
+                )
+            elif desktop == "gnome":
+                gdm_cfg = rootfs / "etc" / "gdm" / "custom.conf"
+                gdm_cfg.parent.mkdir(parents=True, exist_ok=True)
+                gdm_cfg.write_text(
+                    f"[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin={username}\n",
+                    encoding="utf-8",
+                )
+
             if not use_host_dnf:
                 chroot_exec(rootfs, ["dnf5", "clean", "all"])
     finally:

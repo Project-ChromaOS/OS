@@ -1,0 +1,22 @@
+#!/bin/sh
+set -u
+
+for bl in /sys/class/backlight/*; do
+  [ -w "$bl/brightness" ] && [ -r "$bl/max_brightness" ] || continue
+  cur=$(cat "$bl/brightness" 2>/dev/null || echo 0)
+  max=$(cat "$bl/max_brightness" 2>/dev/null || echo 0)
+  case "$cur:$max" in
+    *[!0-9:]*) continue ;;
+  esac
+  [ "$max" -gt 0 ] || continue
+  floor=$(( max * 66 / 100 ))
+  target=$(( max * 72 / 100 ))
+  if [ "$cur" -lt "$floor" ]; then
+    echo "$target" > "$bl/brightness" 2>/dev/null || true
+  fi
+  if [ -w "$bl/bl_power" ]; then
+    echo 0 > "$bl/bl_power" 2>/dev/null || true
+  fi
+done
+
+exit 0

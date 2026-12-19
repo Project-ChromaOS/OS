@@ -5,6 +5,8 @@ if [ -f /etc/chromaos-oobe-done ]; then
   exit 0
 fi
 
+command -v plymouth >/dev/null 2>&1 && plymouth quit >/dev/null 2>&1 || true
+
 # Wait briefly for DRM display node so cage can acquire KMS cleanly
 i=0
 while [ "$i" -lt 40 ]; do

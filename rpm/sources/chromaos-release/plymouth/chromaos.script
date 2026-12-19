@@ -1,0 +1,239 @@
+# ChromaOS Prism Spectral Plymouth Theme
+
+Window.SetBackgroundTopColor(0.024, 0.035, 0.067);
+Window.SetBackgroundBottomColor(0.051, 0.075, 0.133);
+
+win_w = Window.GetWidth();
+win_h = Window.GetHeight();
+win_x = Window.GetX();
+win_y = Window.GetY();
+
+ui_scale = win_h / 2136.0;
+if (ui_scale < 0.42) ui_scale = 0.42;
+if (ui_scale > 1.50) ui_scale = 1.50;
+
+fun scaled_image(name)
+{
+    local.img = Image(name);
+    if (ui_scale > 0.96 && ui_scale < 1.04)
+        return local.img;
+    local.nw = Math.Int(local.img.GetWidth() * ui_scale + 0.5);
+    local.nh = Math.Int(local.img.GetHeight() * ui_scale + 0.5);
+    if (local.nw < 1) local.nw = 1;
+    if (local.nh < 1) local.nh = 1;
+    return local.img.Scale(local.nw, local.nh);
+}
+
+glow_img = scaled_image("glow.png");
+ring_img = scaled_image("ring.png");
+logo_img = scaled_image("logo.png");
+wm_img = scaled_image("wordmark.png");
+track_img = scaled_image("bar_track.png");
+fill_img = scaled_image("bar_fill.png");
+
+cx = win_x + win_w / 2;
+cy = win_y + Math.Int(win_h * 0.435);
+
+glow_sprite = Sprite(glow_img);
+glow_sprite.SetPosition(cx - glow_img.GetWidth() / 2, cy - glow_img.GetHeight() / 2, 10);
+glow_sprite.SetOpacity(0);
+
+ring_sprite = Sprite(ring_img);
+ring_sprite.SetPosition(cx - ring_img.GetWidth() / 2, cy - ring_img.GetHeight() / 2, 20);
+ring_sprite.SetOpacity(0);
+
+logo_sprite = Sprite(logo_img);
+logo_sprite.SetPosition(cx - logo_img.GetWidth() / 2, cy - logo_img.GetHeight() / 2, 30);
+logo_sprite.SetOpacity(0);
+
+wm_y = cy + Math.Int(430 * ui_scale);
+wm_sprite = Sprite(wm_img);
+wm_sprite.SetPosition(cx - wm_img.GetWidth() / 2, wm_y, 35);
+wm_sprite.SetOpacity(0);
+
+bar_x = cx - track_img.GetWidth() / 2;
+bar_y = cy + Math.Int(685 * ui_scale);
+track_sprite = Sprite(track_img);
+track_sprite.SetPosition(bar_x, bar_y, 40);
+track_sprite.SetOpacity(0);
+
+fill_sprite = Sprite();
+fill_sprite.SetPosition(bar_x, bar_y, 45);
+fill_sprite.SetOpacity(0);
+
+mode = Plymouth.GetMode();
+show_bar = (mode == "boot" || mode == "updates" || mode == "system-upgrade");
+
+status = "normal";
+frame = 0;
+ring_angle = 0.0;
+target_prog = 0.06;
+disp_prog = 0.04;
+last_fill_w = -1;
+
+fun refresh_callback()
+{
+    frame += 1;
+
+    intro = Math.Clamp(frame / 20.0, 0.0, 1.0);
+    inv = 1.0 - intro;
+    ease = 1.0 - inv * inv * inv;
+
+    if (status == "normal")
+      {
+        pulse = 0.5 + 0.5 * Math.Sin(frame * 0.085);
+        glow_sprite.SetOpacity(ease * (0.60 + 0.34 * pulse));
+
+        ring_angle += 0.085;
+        if (ring_angle > 6.283185)
+            ring_angle -= 6.283185;
+        rot = ring_img.Rotate(ring_angle);
+        ring_sprite.SetImage(rot);
+        ring_sprite.SetPosition(cx - rot.GetWidth() / 2, cy - rot.GetHeight() / 2, 20);
+        ring_sprite.SetOpacity(ease * 0.98);
+
+        logo_sprite.SetOpacity(ease);
+        wm_sprite.SetOpacity(Math.Clamp((frame - 3) / 16.0, 0.0, 1.0));
+
+        if (show_bar)
+          {
+            bar_alpha = Math.Clamp((frame - 4) / 14.0, 0.0, 1.0);
+            track_sprite.SetOpacity(bar_alpha);
+
+            auto_floor = Math.Clamp(0.08 + (frame / 140.0) * 0.88, 0.08, 0.96);
+            goal = target_prog;
+            if (auto_floor > goal) goal = auto_floor;
+            disp_prog += (goal - disp_prog) * 0.20;
+
+            fw = Math.Int(fill_img.GetWidth() * Math.Clamp(disp_prog, 0.04, 1.0));
+            if (fw < Math.Int(16 * ui_scale)) fw = Math.Int(16 * ui_scale);
+            if (fw > fill_img.GetWidth()) fw = fill_img.GetWidth();
+            if (fw != last_fill_w)
+              {
+                last_fill_w = fw;
+                fill_sprite.SetImage(fill_img.Crop(0, 0, fw, fill_img.GetHeight()));
+              }
+            fill_sprite.SetPosition(bar_x, bar_y, 45);
+            fill_sprite.SetOpacity(bar_alpha);
+          }
+      }
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun boot_progress_callback(duration, progress)
+{
+    if (progress > target_prog)
+        target_prog = progress;
+}
+
+Plymouth.SetBootProgressFunction(boot_progress_callback);
+
+#----------------------------------------- Message / Dialog --------------------------------
+
+message_sprite = Sprite();
+message_sprite.SetPosition(cx, win_y + Math.Int(win_h * 0.86), 100);
+
+fun message_callback(text)
+{
+    local.img = Image.Text(text, 0.78, 0.84, 0.92);
+    message_sprite.SetImage(local.img);
+    message_sprite.SetPosition(cx - local.img.GetWidth() / 2, win_y + Math.Int(win_h * 0.86), 100);
+}
+
+Plymouth.SetMessageFunction(message_callback);
+
+dialog_initialized = 0;
+
+fun dialog_setup()
+{
+    box_img = scaled_image("box.png");
+    lock_img = scaled_image("lock.png");
+    entry_img = scaled_image("entry.png");
+    bullet_img = scaled_image("bullet.png");
+
+    dx = cx - box_img.GetWidth() / 2;
+    dy = win_y + Math.Int(win_h * 0.74) - box_img.GetHeight() / 2;
+
+    box_sprite = Sprite(box_img);
+    box_sprite.SetPosition(dx, dy, 10000);
+
+    lock_sprite = Sprite(lock_img);
+    lx = dx + (box_img.GetWidth() - (lock_img.GetWidth() + entry_img.GetWidth() + Math.Int(20 * ui_scale))) / 2;
+    ly = dy + (box_img.GetHeight() - lock_img.GetHeight()) / 2;
+    lock_sprite.SetPosition(lx, ly, 10001);
+
+    entry_sprite = Sprite(entry_img);
+    ex = lx + lock_img.GetWidth() + Math.Int(20 * ui_scale);
+    ey = dy + (box_img.GetHeight() - entry_img.GetHeight()) / 2;
+    entry_sprite.SetPosition(ex, ey, 10001);
+
+    global.dialog.box = box_sprite;
+    global.dialog.lock = lock_sprite;
+    global.dialog.entry = entry_sprite;
+    global.dialog.bullet_img = bullet_img;
+    global.dialog.ex = ex;
+    global.dialog.ey = ey;
+    global.dialog.ew = entry_img.GetWidth();
+    global.dialog.eh = entry_img.GetHeight();
+    global.dialog.bullets = [];
+    dialog_initialized = 1;
+}
+
+fun dialog_opacity(op)
+{
+    if (!dialog_initialized)
+        return;
+    global.dialog.box.SetOpacity(op);
+    global.dialog.lock.SetOpacity(op);
+    global.dialog.entry.SetOpacity(op);
+    for (index = 0; global.dialog.bullets[index]; index++)
+        global.dialog.bullets[index].sprite.SetOpacity(op);
+}
+
+fun display_normal_callback()
+{
+    status = "normal";
+    dialog_opacity(0);
+}
+
+fun display_password_callback(prompt, bullets)
+{
+    status = "password";
+    if (!dialog_initialized)
+        dialog_setup();
+    dialog_opacity(1);
+    message_callback(prompt);
+
+    pad = Math.Int(18 * ui_scale);
+    step = global.dialog.bullet_img.GetWidth() + Math.Int(10 * ui_scale);
+    by = global.dialog.ey + (global.dialog.eh - global.dialog.bullet_img.GetHeight()) / 2;
+
+    for (index = 0; global.dialog.bullets[index] || index < bullets; index++)
+      {
+        if (!global.dialog.bullets[index])
+          {
+            global.dialog.bullets[index].sprite = Sprite(global.dialog.bullet_img);
+            global.dialog.bullets[index].sprite.SetPosition(global.dialog.ex + pad + index * step, by, 10002);
+          }
+        if (index < bullets && (pad + index * step + step) < global.dialog.ew)
+            global.dialog.bullets[index].sprite.SetOpacity(1);
+        else
+            global.dialog.bullets[index].sprite.SetOpacity(0);
+      }
+}
+
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun quit_callback()
+{
+    glow_sprite.SetOpacity(0);
+    ring_sprite.SetOpacity(0);
+    logo_sprite.SetOpacity(0);
+    wm_sprite.SetOpacity(0);
+    track_sprite.SetOpacity(0);
+    fill_sprite.SetOpacity(0);
+}
+
+Plymouth.SetQuitFunction(quit_callback);

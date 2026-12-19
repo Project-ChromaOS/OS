@@ -2,7 +2,7 @@
 
 Name:           chromaos-release
 Version:        45
-Release:        2%{?dist}
+Release:        4%{?dist}
 Summary:        ChromaOS 45 release identity, systemd presets, and sysctl defaults
 License:        MIT
 URL:            https://code002.xyz
@@ -14,9 +14,15 @@ Source2:        chromaos.repo
 Source3:        chromaos-logo.png
 Source4:        chromaos-ascii.txt
 Source5:        fastfetch.jsonc
+Source6:        chromaos-plymouth.tar.gz
+Source7:        chromaos-plymouth-hold
+Source8:        10-chromaos-hold.conf
 
 Requires:       fedora-release >= 45
 Requires:       systemd
+Requires:       plymouth
+Requires:       plymouth-plugin-script
+Requires:       plymouth-plugin-label
 
 %description
 Release identification, default systemd service presets, and DNF repository
@@ -33,6 +39,12 @@ install -Dpm 0644 %{SOURCE3} %{buildroot}%{_datadir}/pixmaps/chromaos-logo.png
 install -Dpm 0644 %{SOURCE3} %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/chromaos-logo.png
 install -Dpm 0644 %{SOURCE4} %{buildroot}%{_datadir}/chromaos/chromaos-ascii.txt
 install -Dpm 0644 %{SOURCE5} %{buildroot}%{_sysconfdir}/fastfetch/config.jsonc
+mkdir -p %{buildroot}%{_datadir}/plymouth/themes/chromaos
+tar -xzf %{SOURCE6} -C %{buildroot}%{_datadir}/plymouth/themes/chromaos
+chmod 0755 %{buildroot}%{_datadir}/plymouth/themes/chromaos
+chmod 0644 %{buildroot}%{_datadir}/plymouth/themes/chromaos/*
+install -Dpm 0755 %{SOURCE7} %{buildroot}%{_libexecdir}/chromaos/chromaos-plymouth-hold
+install -Dpm 0644 %{SOURCE8} %{buildroot}%{_unitdir}/plymouth-quit.service.d/10-chromaos-hold.conf
 mkdir -p %{buildroot}%{_sysconfdir}/issue.d
 cat > %{buildroot}%{_sysconfdir}/issue.d/10-chromaos.issue <<'EOF'
 ChromaOS 45 (\n \l)
@@ -59,6 +71,9 @@ fi
 if [ -f /etc/xdg/kcm-about-distrorc ]; then
   sed -i -e 's|^LogoPath=.*|LogoPath=/usr/share/pixmaps/chromaos-logo.png|' /etc/xdg/kcm-about-distrorc || true
 fi
+if [ -x /usr/bin/plymouth-set-default-theme ]; then
+  /usr/bin/plymouth-set-default-theme chromaos >/dev/null 2>&1 || true
+fi
 
 %files
 %{_prefix}/lib/chromaos-release
@@ -69,4 +84,7 @@ fi
 %{_datadir}/pixmaps/chromaos-logo.png
 %{_datadir}/icons/hicolor/512x512/apps/chromaos-logo.png
 %{_datadir}/chromaos/chromaos-ascii.txt
+%{_datadir}/plymouth/themes/chromaos/
+%{_libexecdir}/chromaos/chromaos-plymouth-hold
+%{_unitdir}/plymouth-quit.service.d/10-chromaos-hold.conf
 %config(noreplace) %{_sysconfdir}/fastfetch/config.jsonc

@@ -1,7 +1,7 @@
 [Unit]
 Description=ChromaOS First-Boot Out-of-Box Setup Wizard
 ConditionPathExists=!/etc/chromaos-oobe-done
-After=systemd-user-sessions.service dbus.service NetworkManager.service piano-early-drm.service piano-touchd.service
+After=systemd-user-sessions.service dbus.service NetworkManager.service piano-early-drm.service piano-touchd.service plymouth-quit.service
 Before=getty@tty1.service display-manager.service
 Conflicts=getty@tty1.service
 

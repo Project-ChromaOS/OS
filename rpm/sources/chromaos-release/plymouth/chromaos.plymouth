@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=ChromaOS
+Description=ChromaOS Prism Spectral Boot Animation
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/chromaos
+ScriptFile=/usr/share/plymouth/themes/chromaos/chromaos.script
+ConsoleLogBackgroundColor=0x060911ff

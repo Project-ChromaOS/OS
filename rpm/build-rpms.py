@@ -86,6 +86,13 @@ def stage_ucm_tarball(device_dir: pathlib.Path, out_tar: pathlib.Path) -> None:
     run(["tar", "-C", str(alsa_dir), "-chzf", str(out_tar), "."])
 
 
+def stage_plymouth_tarball(out_tar: pathlib.Path) -> None:
+    ply_dir = REPO_ROOT / "rpm" / "sources" / "chromaos-release" / "plymouth"
+    if not ply_dir.is_dir():
+        raise FileNotFoundError(f"Plymouth theme directory missing: {ply_dir}")
+    run(["tar", "-C", str(ply_dir), "-czf", str(out_tar), "."])
+
+
 def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> pathlib.Path:
     board = load_board(board_name)
     release = str(board["distro"]["fedora_release"])
@@ -146,6 +153,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     shutil.copy2(dev_dir / "rootfs-overlay/usr/sbin/i2c-diag", sources_dir / "i2c-diag")
     shutil.copy2(dev_dir / "state-overlay/dev_image/bin/zikway-xbox-remap", sources_dir / "zikway-xbox-remap")
     stage_ucm_tarball(dev_dir, sources_dir / "ucm-stage.tar.gz")
+    stage_plymouth_tarball(sources_dir / "chromaos-plymouth.tar.gz")
 
     # Patch TU_DEBUG if customized in board YAML
     tu_dbg = board.get("desktop", {}).get("turnip_tu_debug", "noubwc")

@@ -47,13 +47,15 @@ packages:
   - util-linux
   - zstd
   - kmod
+  - plymouth
+  - plymouth-plugin-script
+  - plymouth-plugin-label
   - glibc-langpack-en
   - glibc-langpack-zh
   - google-noto-sans-cjk-vf-fonts
   - bash-completion
   - vim-minimal
 optional_packages:
-  - plymouth
   - vulkan-tools
   - mesa-demos
   - wireguard-tools

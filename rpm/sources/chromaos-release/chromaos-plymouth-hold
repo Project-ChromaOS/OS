@@ -1,0 +1,19 @@
+#!/bin/sh
+set -u
+
+if ! command -v plymouth >/dev/null 2>&1; then
+  exit 0
+fi
+
+if ! plymouth --ping >/dev/null 2>&1; then
+  exit 0
+fi
+
+# Give the ChromaOS boot animation a crisp ~2.4s sweep so fast NVMe/UFS boots
+# do not clip the splash after <0.5s while finishing progress smoothly to 100%.
+for p in 30 55 80 100; do
+  plymouth system-update --progress="$p" >/dev/null 2>&1 || true
+  sleep 0.55
+done
+
+exit 0

@@ -41,6 +41,7 @@
 #endif
 
 static int kmsg_fd = -1;
+static int quiet_console = 0;
 
 static void log_msg(const char *fmt, ...) {
     char buf[512];
@@ -64,12 +65,14 @@ static void log_msg(const char *fmt, ...) {
             (void)_ignored;
         }
     }
-    fprintf(stderr, "chroma-init: %s", buf);
+    if (!quiet_console)
+        fprintf(stderr, "chroma-init: %s", buf);
 }
 
 static void die(const char *fmt, ...) {
     char buf[512];
     va_list ap;
+    quiet_console = 0;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
@@ -158,6 +161,8 @@ static void parse_cmdline(struct cmdline_cfg *cfg) {
             cfg->readonly = 1;
         } else if (strcmp(tok, "rw") == 0) {
             cfg->readonly = 0;
+        } else if (strcmp(tok, "quiet") == 0 || strcmp(tok, "splash") == 0) {
+            quiet_console = 1;
         }
     }
 }
@@ -387,9 +392,8 @@ int main(int argc, char **argv) {
     mount("sysfs", "/sys", "sysfs", MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL);
 
     kmsg_fd = open("/dev/kmsg", O_WRONLY);
-    log_msg("Starting ChromaOS (Fedora 45) initramfs bootstrap...");
-
     parse_cmdline(&cfg);
+    log_msg("Starting ChromaOS (Fedora 45) initramfs bootstrap...");
 
     if (cfg.rootdev[0]) {
         direct_mode = 1;
