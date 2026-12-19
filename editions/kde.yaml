@@ -38,6 +38,7 @@ packages:
 optional_packages:
   - plasma-discover
   - maliit-keyboard
+  - snapshot
   - firefox
   - spectrwm
 systemd_enable:
