@@ -46,7 +46,7 @@ class TestFedoraBuilder(unittest.TestCase):
         oobe = common.load_edition("oobe")
         self.assertEqual(oobe["default_target"], "multi-user.target")
         self.assertIn("cage", oobe["packages"])
-        self.assertIn("python3-pyqt6-base", oobe["packages"])
+        self.assertIn("python3-pyqt6", oobe["packages"])
         self.assertIn("chromaos-firstboot", oobe["systemd_enable"])
 
     def test_bls_entry_loopback_and_raw(self) -> None:

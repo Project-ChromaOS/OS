@@ -4,7 +4,7 @@ inherits: base
 default_target: multi-user.target
 packages:
   - cage
-  - python3-pyqt6-base
+  - python3-pyqt6
   - qt6-qtwayland
   - polkit
   - xdg-utils
