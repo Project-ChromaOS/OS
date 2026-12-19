@@ -66,6 +66,7 @@ class TestFedoraBuilder(unittest.TestCase):
             {
                 "chromaos-release.spec",
                 "chromaos-desktop-config.spec",
+                "chromaos-vaapi-iris.spec",
                 "chromaos-firstboot.spec",
                 "kernel-chromaos.spec",
                 "chromaos-firmware.spec",

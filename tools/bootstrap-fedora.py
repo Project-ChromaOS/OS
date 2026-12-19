@@ -70,6 +70,7 @@ def bootstrap_rootfs(
     chromaos_pkgs = [
         "chromaos-release",
         "chromaos-desktop-config",
+        "chromaos-vaapi-iris",
         "kernel-chromaos",
         f"chromaos-firmware-{board_name}",
         board["device_assets"]["rpm_name"],

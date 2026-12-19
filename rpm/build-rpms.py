@@ -37,7 +37,7 @@ def ensure_rpmbuilder_rootfs(work_dir: pathlib.Path, release: str) -> pathlib.Pa
     oci = download_container_base(work_dir / "downloads", release=release, arch=arch)
     extract_oci_rootfs(oci, builder)
     configure_fedora_mirror_repos(builder)
-    with chroot_mounts(builder, with_qemu=(arch == "aarch64")):
+    with chroot_mounts(builder, with_qemu=False):
         chroot_exec(
             builder,
             [
@@ -51,6 +51,40 @@ def ensure_rpmbuilder_rootfs(work_dir: pathlib.Path, release: str) -> pathlib.Pa
                 "tar",
                 "zstd",
                 "sed",
+            ],
+        )
+        chroot_exec(builder, ["dnf5", "clean", "all"])
+    marker.write_text("ok\n", encoding="utf-8")
+    return builder
+
+
+def ensure_aarch64_cc_builder(work_dir: pathlib.Path, release: str) -> pathlib.Path:
+    """Native aarch64 C/Meson builder rootfs (under QEMU when host is x86_64)."""
+    builder = work_dir / f"rpmbuilder-cc-f{release}-aarch64"
+    marker = builder / ".chromaos-cc-ready"
+    if marker.is_file():
+        return builder
+
+    use_qemu = (host_builder_arch() != "aarch64")
+    oci = download_container_base(work_dir / "downloads", release=release, arch="aarch64")
+    extract_oci_rootfs(oci, builder)
+    configure_fedora_mirror_repos(builder)
+    with chroot_mounts(builder, with_qemu=use_qemu):
+        chroot_exec(
+            builder,
+            [
+                "dnf5",
+                "install",
+                "-y",
+                "--setopt=install_weak_deps=False",
+                "rpm-build",
+                "gcc",
+                "meson",
+                "ninja-build",
+                "libva-devel",
+                "libdrm-devel",
+                "tar",
+                "gzip",
             ],
         )
         chroot_exec(builder, ["dnf5", "clean", "all"])
@@ -91,6 +125,13 @@ def stage_plymouth_tarball(out_tar: pathlib.Path) -> None:
     if not ply_dir.is_dir():
         raise FileNotFoundError(f"Plymouth theme directory missing: {ply_dir}")
     run(["tar", "-C", str(ply_dir), "-czf", str(out_tar), "."])
+
+
+def stage_vaapi_tarball(out_tar: pathlib.Path) -> None:
+    va_dir = REPO_ROOT / "rpm" / "sources" / "vaapi-iris"
+    if not va_dir.is_dir():
+        raise FileNotFoundError(f"VA-API source directory missing: {va_dir}")
+    run(["tar", "-C", str(va_dir), "-czf", str(out_tar), "."])
 
 
 def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> pathlib.Path:
@@ -154,6 +195,11 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     shutil.copy2(dev_dir / "state-overlay/dev_image/bin/zikway-xbox-remap", sources_dir / "zikway-xbox-remap")
     stage_ucm_tarball(dev_dir, sources_dir / "ucm-stage.tar.gz")
     stage_plymouth_tarball(sources_dir / "chromaos-plymouth.tar.gz")
+    stage_vaapi_tarball(sources_dir / "vaapi-iris.tar.gz")
+    shutil.copy2(
+        REPO_ROOT / "rpm" / "sources" / "vaapi-iris" / "50-chromaos-vaapi.conf",
+        sources_dir / "50-chromaos-vaapi.conf",
+    )
 
     # Patch TU_DEBUG if customized in board YAML
     tu_dbg = board.get("desktop", {}).get("turnip_tu_debug", "noubwc")
@@ -181,7 +227,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
         (f"{board['device_assets']['rpm_name']}.spec", []),
     ]
 
-    with chroot_mounts(builder, with_qemu=(host_builder_arch() == "aarch64")):
+    with chroot_mounts(builder, with_qemu=False):
         for spec_name, extra_defs in spec_jobs:
             cmd = [
                 "rpmbuild",
@@ -193,12 +239,39 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
             ]
             chroot_exec(builder, cmd)
 
+    # Build native C/Meson packages in an aarch64 rootfs (via QEMU if host != aarch64)
+    cc_builder = ensure_aarch64_cc_builder(work_dir, release)
+    cc_top = cc_builder / "root" / "rpmbuild"
+    for sub in ("BUILD", "RPMS", "SOURCES", "SPECS", "SRPMS"):
+        d = cc_top / sub
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(sources_dir / "vaapi-iris.tar.gz", cc_top / "SOURCES" / "vaapi-iris.tar.gz")
+    shutil.copy2(sources_dir / "50-chromaos-vaapi.conf", cc_top / "SOURCES" / "50-chromaos-vaapi.conf")
+    shutil.copy2(specs_dir / "chromaos-vaapi-iris.spec", cc_top / "SPECS" / "chromaos-vaapi-iris.spec")
+
+    with chroot_mounts(cc_builder, with_qemu=(host_builder_arch() != "aarch64")):
+        chroot_exec(
+            cc_builder,
+            [
+                "rpmbuild",
+                "-bb",
+                "--target=aarch64",
+                "--define", "_topdir /root/rpmbuild",
+                "/root/rpmbuild/SPECS/chromaos-vaapi-iris.spec",
+            ],
+        )
+
+    with chroot_mounts(builder, with_qemu=False):
         # Gather RPMs and build DNF repo metadata inside Fedora 45 chroot
         out_in_chroot = builder / "tmp" / "repo-out"
         if out_in_chroot.exists():
             shutil.rmtree(out_in_chroot)
         out_in_chroot.mkdir(parents=True, exist_ok=True)
         for rpm_file in (rpmbuild_top / "RPMS").rglob("*.rpm"):
+            shutil.copy2(rpm_file, out_in_chroot / rpm_file.name)
+        for rpm_file in (cc_top / "RPMS").rglob("*.rpm"):
             shutil.copy2(rpm_file, out_in_chroot / rpm_file.name)
         chroot_exec(builder, ["createrepo_c", "/tmp/repo-out"])
 

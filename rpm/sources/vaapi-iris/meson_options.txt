@@ -1,0 +1,1 @@
+option('driverdir', type: 'string', value: '', description: 'Directory for VA-API driver modules')

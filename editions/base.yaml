@@ -30,6 +30,7 @@ packages:
   - mesa-vulkan-drivers
   - vulkan-loader
   - libdrm
+  - libva
   - dbus-daemon
   - sudo
   - passwd
