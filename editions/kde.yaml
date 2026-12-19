@@ -17,6 +17,20 @@ packages:
   - kscreen
   - ark
   - kate
+  - kinfocenter
+  - kdeplasma-addons
+  - kde-gtk-config
+  - spectacle
+  - gwenview
+  - kdialog
+  - kfind
+  - khelpcenter
+  - kscreenlocker
+  - plasma-disks
+  - kdegraphics-thumbnailers
+  - kde-partitionmanager
+  - flatpak-kcm
+  - plasma-workspace-wallpapers
   - xdg-desktop-portal-kde
   - xwaylandvideobridge
   - xorg-x11-server-Xwayland

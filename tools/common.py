@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -223,7 +224,7 @@ def configure_fedora_mirror_repos(rootfs: pathlib.Path) -> None:
     for repo_file in repos_dir.glob("fedora*.repo"):
         text = repo_file.read_text(encoding="utf-8")
         if "cisco" in repo_file.name:
-            repo_file.write_text(text.replace("enabled=1", "enabled=0"), encoding="utf-8")
+            repo_file.write_text(re.sub(r"enabled\s*=\s*1", "enabled=0", text), encoding="utf-8")
             continue
         if "metalink=" not in text:
             continue

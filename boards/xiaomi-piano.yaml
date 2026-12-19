@@ -19,10 +19,14 @@ boot:
   rootpart: 0
   timeout: 3
   cmdline:
+    - acpi=off
     - rw
+    - rootwait
+    - noresume
+    - loop.max_part=15
     - selinux=0
     - cpuidle.governor=teo
-    - console=ttynull
+    - console=tty0
   early_modules:
     - phy_qcom_qmp_combo
     - fsa4480

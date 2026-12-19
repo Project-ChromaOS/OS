@@ -1,6 +1,6 @@
 #!/bin/sh
 set -u
-for mod in phy_qcom_qmp_combo fsa4480 qcom_q6v5_pas ucsi_glink pmic_glink_altmode msm spi_geni_qcom nt36532e_thp uinput; do
+for mod in phy_qcom_qmp_combo fsa4480 qcom_q6v5_pas ucsi_glink pmic_glink_altmode msm spi_geni_qcom nt36532e_thp uinput q6prm q6prm_clocks snd_q6apm q6apm_lpass_dais q6apm_dai; do
   modprobe -q "$mod" || true
 done
 i=0
