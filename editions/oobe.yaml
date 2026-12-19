@@ -1,0 +1,15 @@
+name: oobe
+description: Minimal ChromaOS First-Boot Wizard edition (select language, Wi-Fi, user, and KDE/GNOME/Minimal on first boot)
+inherits: base
+default_target: multi-user.target
+packages:
+  - cage
+  - python3-pyqt6-base
+  - qt6-qtwayland
+  - qt6-qtvirtualkeyboard
+  - polkit
+  - xdg-utils
+optional_packages: []
+systemd_enable:
+  - chromaos-firstboot
+systemd_disable: []

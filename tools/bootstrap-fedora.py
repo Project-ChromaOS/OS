@@ -74,6 +74,8 @@ def bootstrap_rootfs(
         f"chromaos-firmware-{board_name}",
         board["device_assets"]["rpm_name"],
     ]
+    if desktop == "oobe":
+        chromaos_pkgs.append("chromaos-firstboot")
 
     use_host_dnf = (host_builder_arch() == "x86_64")
     if use_host_dnf:

@@ -1,0 +1,47 @@
+%global debug_package %{nil}
+
+Name:           chromaos-firstboot
+Version:        1.0
+Release:        1%{?dist}
+Summary:        ChromaOS touchscreen Wayland out-of-box setup wizard and DE installer
+License:        MIT
+URL:            https://github.com/Project-ChromaOS/chromaos-fedora
+BuildArch:      noarch
+
+Source0:        chromaos-firstboot.service
+Source1:        chromaos-firstboot-launch
+Source2:        firstboot-app.py
+Source3:        editions.json
+
+AutoReqProv:    no
+Requires:       cage
+Requires:       python3-pyqt6-base
+Requires:       qt6-qtwayland
+Requires:       qt6-qtvirtualkeyboard
+Requires:       NetworkManager
+Requires:       dnf5
+Requires:       systemd
+
+%description
+Touch-friendly Wayland first-boot wizard (Cage + Qt6) for ChromaOS that
+configures language, timezone, Wi-Fi, DNF mirror, user account, and installs
+the user's chosen desktop environment (KDE Plasma 6, GNOME, or Minimal).
+
+%install
+rm -rf %{buildroot}
+install -Dpm 0644 %{SOURCE0} %{buildroot}%{_unitdir}/chromaos-firstboot.service
+install -Dpm 0755 %{SOURCE1} %{buildroot}%{_libexecdir}/chromaos/chromaos-firstboot-launch
+install -Dpm 0644 %{SOURCE2} %{buildroot}%{_datadir}/chromaos-firstboot/app.py
+install -Dpm 0644 %{SOURCE3} %{buildroot}%{_datadir}/chromaos-firstboot/editions.json
+
+%post
+%systemd_post chromaos-firstboot.service
+
+%preun
+%systemd_preun chromaos-firstboot.service
+
+%files
+%{_unitdir}/chromaos-firstboot.service
+%{_libexecdir}/chromaos/chromaos-firstboot-launch
+%{_datadir}/chromaos-firstboot/app.py
+%{_datadir}/chromaos-firstboot/editions.json

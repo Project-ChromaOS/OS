@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import pathlib
 import shutil
@@ -21,6 +22,7 @@ from common import (
     extract_oci_rootfs,
     host_builder_arch,
     load_board,
+    load_edition,
     run,
 )
 
@@ -104,12 +106,22 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     specs_dir = rpmbuild_top / "SPECS"
 
     # Copy static spec sources
-    for src_group in ("chromaos-release", "desktop-config", "device-xiaomi-piano"):
+    for src_group in ("chromaos-release", "desktop-config", "chromaos-firstboot", "device-xiaomi-piano"):
         gdir = REPO_ROOT / "rpm" / "sources" / src_group
         if gdir.is_dir():
             for f in gdir.iterdir():
                 if f.is_file():
                     shutil.copy2(f, sources_dir / f.name)
+
+    # Generate synced editions.json for chromaos-firstboot from editions/*.yaml
+    editions_bundle = {
+        name: load_edition(name)
+        for name in ("kde", "gnome", "gaming")
+    }
+    (sources_dir / "editions.json").write_text(
+        json.dumps(editions_bundle, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     # Copy specs
     for spec in (REPO_ROOT / "rpm" / "specs").glob("*.spec"):
@@ -142,6 +154,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     spec_jobs = [
         ("chromaos-release.spec", []),
         ("chromaos-desktop-config.spec", []),
+        ("chromaos-firstboot.spec", []),
         (
             "kernel-chromaos.spec",
             [

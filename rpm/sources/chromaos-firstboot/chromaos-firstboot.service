@@ -1,0 +1,23 @@
+[Unit]
+Description=ChromaOS First-Boot Out-of-Box Setup Wizard
+ConditionPathExists=!/etc/chromaos-oobe-done
+After=systemd-user-sessions.service dbus.service NetworkManager.service piano-early-drm.service piano-touchd.service
+Before=getty@tty1.service display-manager.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=root
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/usr/libexec/chromaos/chromaos-firstboot-launch
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

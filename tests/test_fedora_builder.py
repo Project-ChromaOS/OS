@@ -43,6 +43,12 @@ class TestFedoraBuilder(unittest.TestCase):
         self.assertIn("gnome-shell", gnome["packages"])
         self.assertIn("gdm", gnome["systemd_enable"])
 
+        oobe = common.load_edition("oobe")
+        self.assertEqual(oobe["default_target"], "multi-user.target")
+        self.assertIn("cage", oobe["packages"])
+        self.assertIn("qt6-qtvirtualkeyboard", oobe["packages"])
+        self.assertIn("chromaos-firstboot", oobe["systemd_enable"])
+
     def test_bls_entry_loopback_and_raw(self) -> None:
         board = common.load_board("xiaomi-piano")
         loop_txt = pack_image.render_bls_entry(board, "kde", "loopback")
@@ -60,6 +66,7 @@ class TestFedoraBuilder(unittest.TestCase):
             {
                 "chromaos-release.spec",
                 "chromaos-desktop-config.spec",
+                "chromaos-firstboot.spec",
                 "kernel-chromaos.spec",
                 "chromaos-firmware.spec",
                 "chromaos-device-xiaomi-piano.spec",

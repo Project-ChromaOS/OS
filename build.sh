@@ -37,7 +37,7 @@ for arg in "$@"; do
     TASK=*) TASK="${arg#TASK=}" ;;
     -h|--help)
       cat <<'EOF'
-Usage: ./build.sh [BOARD=xiaomi-piano] [DESKTOP=kde|gnome] [PROFILE=gaming] [MODE=loopback|raw] [SIZE_GB=24] [TASK=all|validate|rpm|rootfs|image|verify] [--clean] [--gzip] [--dry-run]
+Usage: ./build.sh [BOARD=xiaomi-piano] [DESKTOP=oobe|kde|gnome] [PROFILE=gaming] [MODE=loopback|raw] [SIZE_GB=24] [TASK=all|validate|rpm|rootfs|image|verify] [--clean] [--gzip] [--dry-run]
        ./build.sh --list-boards | --list-editions
 EOF
       exit 0

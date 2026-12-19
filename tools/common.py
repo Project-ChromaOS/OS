@@ -217,11 +217,13 @@ def configure_fedora_mirror_repos(rootfs: pathlib.Path) -> None:
 
     if not DEFAULT_FEDORA_MIRROR:
         return
-    repos_dir = rootfs / "etc" / "yum.repos.d"
-    if not repos_dir.is_dir():
-        return
     mirror = DEFAULT_FEDORA_MIRROR.rstrip("/")
-    for repo_file in repos_dir.glob("fedora*.repo"):
+    repo_files: list[pathlib.Path] = []
+    for rel_dir in ("etc/yum.repos.d", "etc/distro.repos.d", "usr/share/dnf5/repos.d"):
+        d = rootfs / rel_dir
+        if d.is_dir():
+            repo_files.extend(d.glob("fedora*.repo"))
+    for repo_file in repo_files:
         text = repo_file.read_text(encoding="utf-8")
         if "cisco" in repo_file.name:
             repo_file.write_text(re.sub(r"enabled\s*=\s*1", "enabled=0", text), encoding="utf-8")

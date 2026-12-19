@@ -1,0 +1,45 @@
+#!/bin/sh
+set -u
+
+if [ -f /etc/chromaos-oobe-done ]; then
+  exit 0
+fi
+
+# Wait briefly for DRM display node so cage can acquire KMS cleanly
+i=0
+while [ "$i" -lt 40 ]; do
+  if ls /dev/dri/card* >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+  i=$((i + 1))
+done
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/chromaos-oobe}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 0700 "$XDG_RUNTIME_DIR"
+
+# Auto-detect HiDPI display width so OOBE scales cleanly on 3K tablets and 1080p screens
+scale=1
+for mode_file in /sys/class/drm/card*-*/modes; do
+  [ -r "$mode_file" ] || continue
+  first_mode="$(head -n1 "$mode_file" 2>/dev/null || true)"
+  width="${first_mode%%x*}"
+  case "$width" in
+    ''|*[!0-9]*) ;;
+    *)
+      if [ "$width" -ge 2400 ]; then
+        scale=2
+        break
+      fi
+      ;;
+  esac
+done
+
+export QT_QPA_PLATFORM=wayland
+export QT_SCALE_FACTOR="$scale"
+export QT_IM_MODULE=qtvirtualkeyboard
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export XCURSOR_SIZE=24
+
+exec cage -s -d -- python3 /usr/share/chromaos-firstboot/app.py
