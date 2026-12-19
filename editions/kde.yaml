@@ -39,6 +39,8 @@ optional_packages:
   - plasma-discover
   - maliit-keyboard
   - snapshot
+  - pipewire-gstreamer
+  - gstreamer1-plugins-good
   - firefox
   - spectrwm
 systemd_enable:

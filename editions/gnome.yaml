@@ -15,6 +15,8 @@ packages:
 optional_packages:
   - gnome-software
   - snapshot
+  - pipewire-gstreamer
+  - gstreamer1-plugins-good
   - firefox
 systemd_enable:
   - gdm
