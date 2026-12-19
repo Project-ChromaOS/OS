@@ -69,6 +69,8 @@ static void probe_v4l2_caps(iris_driver_data_t *d)
                 break;
             if (fdesc.pixelformat == V4L2_PIX_FMT_H264)
                 d->has_h264_dec = true;
+            else if (fdesc.pixelformat == V4L2_PIX_FMT_HEVC)
+                d->has_hevc_dec = true;
             else if (fdesc.pixelformat == V4L2_PIX_FMT_VP9)
                 d->has_vp9_dec = true;
         }
@@ -104,14 +106,26 @@ static bool is_h264_profile(VAProfile p)
 #pragma GCC diagnostic pop
 }
 
+static bool is_10bit_profile(VAProfile p)
+{
+    return p == VAProfileHEVCMain10 || p == VAProfileVP9Profile2;
+}
+
+static uint32_t expected_rt_format(VAProfile p)
+{
+    return is_10bit_profile(p) ? VA_RT_FORMAT_YUV420_10 : VA_RT_FORMAT_YUV420;
+}
+
 static bool profile_supported(iris_driver_data_t *d, VAProfile p)
 {
     if (is_h264_profile(p))
         return d->has_h264_dec || d->has_h264_enc;
-    if (p == VAProfileVP9Profile0)
+    if (p == VAProfileVP9Profile0 || p == VAProfileVP9Profile2)
         return d->has_vp9_dec;
     if (p == VAProfileHEVCMain)
-        return d->has_hevc_enc;
+        return d->has_hevc_dec || d->has_hevc_enc;
+    if (p == VAProfileHEVCMain10)
+        return d->has_hevc_dec;
     return false;
 }
 
@@ -124,7 +138,9 @@ static VAStatus iris_QueryConfigProfiles(
         VAProfileH264Main,
         VAProfileH264High,
         VAProfileVP9Profile0,
+        VAProfileVP9Profile2,
         VAProfileHEVCMain,
+        VAProfileHEVCMain10,
     };
     int count = 0;
     for (size_t i = 0; i < sizeof(all_profiles) / sizeof(all_profiles[0]); i++) {
@@ -157,14 +173,25 @@ static VAStatus iris_QueryConfigEntrypoints(
                 entrypoint_list[count] = VAEntrypointEncSlice;
             count++;
         }
-    } else if (profile == VAProfileVP9Profile0 && d->has_vp9_dec) {
+    } else if ((profile == VAProfileVP9Profile0 || profile == VAProfileVP9Profile2) && d->has_vp9_dec) {
         if (entrypoint_list)
             entrypoint_list[count] = VAEntrypointVLD;
         count++;
-    } else if (profile == VAProfileHEVCMain && d->has_hevc_enc) {
+    } else if (profile == VAProfileHEVCMain10 && d->has_hevc_dec) {
         if (entrypoint_list)
-            entrypoint_list[count] = VAEntrypointEncSlice;
+            entrypoint_list[count] = VAEntrypointVLD;
         count++;
+    } else if (profile == VAProfileHEVCMain && (d->has_hevc_dec || d->has_hevc_enc)) {
+        if (d->has_hevc_dec) {
+            if (entrypoint_list)
+                entrypoint_list[count] = VAEntrypointVLD;
+            count++;
+        }
+        if (d->has_hevc_enc) {
+            if (entrypoint_list)
+                entrypoint_list[count] = VAEntrypointEncSlice;
+            count++;
+        }
     }
 
     if (count == 0)
@@ -179,7 +206,9 @@ static bool entrypoint_supported(iris_driver_data_t *d, VAProfile p, VAEntrypoin
     if (ep == VAEntrypointVLD) {
         if (is_h264_profile(p))
             return d->has_h264_dec;
-        if (p == VAProfileVP9Profile0)
+        if (p == VAProfileHEVCMain || p == VAProfileHEVCMain10)
+            return d->has_hevc_dec;
+        if (p == VAProfileVP9Profile0 || p == VAProfileVP9Profile2)
             return d->has_vp9_dec;
     } else if (ep == VAEntrypointEncSlice) {
         if (is_h264_profile(p))
@@ -203,7 +232,7 @@ static VAStatus iris_GetConfigAttributes(
     for (int i = 0; i < num_attribs; i++) {
         switch (attrib_list[i].type) {
         case VAConfigAttribRTFormat:
-            attrib_list[i].value = VA_RT_FORMAT_YUV420;
+            attrib_list[i].value = expected_rt_format(profile);
             break;
         case VAConfigAttribRateControl:
             attrib_list[i].value = (entrypoint == VAEntrypointEncSlice)
@@ -271,14 +300,13 @@ static VAStatus iris_CreateConfig(
     if (!entrypoint_supported(d, profile, entrypoint))
         return VA_STATUS_ERROR_UNSUPPORTED_ENTRYPOINT;
 
-    uint32_t rt_format = VA_RT_FORMAT_YUV420;
+    uint32_t rt_format = expected_rt_format(profile);
     uint32_t rc_mode = VA_RC_VBR;
 
     for (int i = 0; i < num_attribs; i++) {
         if (attrib_list[i].type == VAConfigAttribRTFormat) {
-            if ((attrib_list[i].value & VA_RT_FORMAT_YUV420) == 0)
+            if ((attrib_list[i].value & rt_format) == 0)
                 return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
-            rt_format = VA_RT_FORMAT_YUV420;
         } else if (attrib_list[i].type == VAConfigAttribRateControl) {
             rc_mode = attrib_list[i].value;
         }
@@ -382,9 +410,9 @@ static VAStatus iris_CreateContext(
             c->vfd = -1;
             if (is_h264_profile(cfg->profile))
                 c->v4l2_fourcc = V4L2_PIX_FMT_H264;
-            else if (cfg->profile == VAProfileVP9Profile0)
+            else if (cfg->profile == VAProfileVP9Profile0 || cfg->profile == VAProfileVP9Profile2)
                 c->v4l2_fourcc = V4L2_PIX_FMT_VP9;
-            else if (cfg->profile == VAProfileHEVCMain)
+            else if (cfg->profile == VAProfileHEVCMain || cfg->profile == VAProfileHEVCMain10)
                 c->v4l2_fourcc = V4L2_PIX_FMT_HEVC;
             *context = c->id;
             pthread_mutex_unlock(&d->lock);

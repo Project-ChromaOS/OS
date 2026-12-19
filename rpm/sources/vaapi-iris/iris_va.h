@@ -10,13 +10,15 @@
 #include <va/va_backend.h>
 #include <va/va_drmcommon.h>
 #include <va/va_dec_vp9.h>
+#include <va/va_dec_hevc.h>
 #include <va/va_enc_h264.h>
 #include <va/va_enc_hevc.h>
 
 #define IRIS_ALIGN(x, a) (((x) + (a) - 1) & ~((a) - 1))
 
-#define IRIS_STRIDE_ALIGN   128U
-#define IRIS_HEIGHT_ALIGN   32U
+#define IRIS_STRIDE_ALIGN      128U
+#define IRIS_P010_STRIDE_ALIGN 256U
+#define IRIS_HEIGHT_ALIGN      32U
 
 #define IRIS_MAX_WIDTH      8192U
 #define IRIS_MAX_HEIGHT     8192U
@@ -178,6 +180,7 @@ typedef struct iris_driver_data {
     bool has_vdec;
     bool has_venc;
     bool has_h264_dec;
+    bool has_hevc_dec;
     bool has_vp9_dec;
     bool has_h264_enc;
     bool has_hevc_enc;
@@ -249,6 +252,18 @@ VAStatus iris_ExportSurfaceHandle(
 size_t iris_h264_emit_sps_pps(
     const VAPictureParameterBufferH264 *pic,
     const VAIQMatrixBufferH264 *iq,
+    VAProfile profile,
+    uint32_t disp_w,
+    uint32_t disp_h,
+    uint8_t *out,
+    size_t cap);
+
+/* v4l2_dec.c */
+
+/* hevc_bitstream.c */
+size_t iris_hevc_emit_vps_sps_pps(
+    const VAPictureParameterBufferHEVC *pic,
+    const VAIQMatrixBufferHEVC *iq,
     VAProfile profile,
     uint32_t disp_w,
     uint32_t disp_h,

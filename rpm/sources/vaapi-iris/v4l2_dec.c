@@ -82,6 +82,22 @@ static bool init_vdec_device(iris_context_t *c)
     if (iris_xioctl(fd, VIDIOC_SUBSCRIBE_EVENT, &sub) == 0)
         c->src_change_subscribed = true;
 
+    /*
+     * VA-API clients (FFmpeg, GStreamer, mpv) pass frames in decode order and
+     * perform display reordering themselves; request zero display delay so
+     * qcom_iris outputs each decoded frame immediately without stalling sync.
+     */
+    struct v4l2_control c_delay_en = {
+        .id = V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY_ENABLE,
+        .value = 1,
+    };
+    struct v4l2_control c_delay = {
+        .id = V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY,
+        .value = 0,
+    };
+    iris_xioctl(fd, VIDIOC_S_CTRL, &c_delay_en);
+    iris_xioctl(fd, VIDIOC_S_CTRL, &c_delay);
+
     struct v4l2_format out_fmt = {0};
     out_fmt.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
     out_fmt.fmt.pix_mp.width = c->width;
@@ -97,11 +113,14 @@ static bool init_vdec_device(iris_context_t *c)
         return false;
     }
 
+    uint32_t want_pixfmt = (c->config.rt_format == VA_RT_FORMAT_YUV420_10)
+        ? V4L2_PIX_FMT_P010
+        : V4L2_PIX_FMT_NV12;
     struct v4l2_format cap_fmt = {0};
     cap_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     cap_fmt.fmt.pix_mp.width = c->width;
     cap_fmt.fmt.pix_mp.height = c->height;
-    cap_fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_NV12;
+    cap_fmt.fmt.pix_mp.pixelformat = want_pixfmt;
     cap_fmt.fmt.pix_mp.num_planes = 1;
     if (iris_xioctl(fd, VIDIOC_S_FMT, &cap_fmt) < 0) {
         close(fd);
@@ -178,8 +197,11 @@ static bool configure_capture_stream(iris_context_t *c)
     if (iris_xioctl(c->vfd, VIDIOC_G_FMT, &cap_fmt) < 0)
         return false;
 
-    if (cap_fmt.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_NV12) {
-        cap_fmt.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_NV12;
+    uint32_t want_pixfmt = (c->config.rt_format == VA_RT_FORMAT_YUV420_10)
+        ? V4L2_PIX_FMT_P010
+        : V4L2_PIX_FMT_NV12;
+    if (cap_fmt.fmt.pix_mp.pixelformat != want_pixfmt) {
+        cap_fmt.fmt.pix_mp.pixelformat = want_pixfmt;
         cap_fmt.fmt.pix_mp.num_planes = 1;
         if (iris_xioctl(c->vfd, VIDIOC_S_FMT, &cap_fmt) < 0)
             return false;
@@ -276,7 +298,10 @@ static void copy_capture_to_surface(iris_context_t *c, uint32_t cap_idx, iris_su
 
     const uint8_t *src = (const uint8_t *)c->cap_slots[cap_idx].ptr;
     const uint8_t *src_uv = src + (size_t)c->cap_bpl * c->cap_height;
-    uint32_t copy_w = s->width < c->cap_bpl ? s->width : c->cap_bpl;
+    uint32_t bpp = (s->fourcc == VA_FOURCC_P010) ? 2U : 1U;
+    uint32_t copy_bytes = s->width * bpp;
+    if (copy_bytes > c->cap_bpl)
+        copy_bytes = c->cap_bpl;
     uint32_t copy_h = s->height < c->cap_height ? s->height : c->cap_height;
 
     iris_dmabuf_sync(s->prime_fd, true, true);
@@ -292,9 +317,9 @@ static void copy_capture_to_surface(iris_context_t *c, uint32_t cap_idx, iris_su
             memcpy(dst_uv, src_uv, uv_bytes);
     } else {
         for (uint32_t row = 0; row < copy_h; row++)
-            memcpy(dst_y + (size_t)row * s->stride, src + (size_t)row * c->cap_bpl, copy_w);
+            memcpy(dst_y + (size_t)row * s->stride, src + (size_t)row * c->cap_bpl, copy_bytes);
         for (uint32_t row = 0; row < copy_h / 2U; row++)
-            memcpy(dst_uv + (size_t)row * s->stride, src_uv + (size_t)row * c->cap_bpl, copy_w);
+            memcpy(dst_uv + (size_t)row * s->stride, src_uv + (size_t)row * c->cap_bpl, copy_bytes);
     }
     iris_dmabuf_sync(s->prime_fd, false, true);
 }
@@ -479,6 +504,110 @@ static VAStatus build_h264_au(
     return VA_STATUS_SUCCESS;
 }
 
+static VAStatus build_hevc_au(
+    iris_driver_data_t *d, iris_context_t *c,
+    uint8_t *dst, size_t cap, size_t *out_len)
+{
+    const VAPictureParameterBufferHEVC *pic = NULL;
+    const VAIQMatrixBufferHEVC *iq = NULL;
+
+    for (uint32_t i = 0; i < c->num_render_bufs; i++) {
+        iris_buffer_t *b = iris_get_buffer(d, c->render_bufs[i]);
+        if (!b || !b->data)
+            continue;
+        if (b->type == VAPictureParameterBufferType && b->size >= sizeof(*pic))
+            pic = (const VAPictureParameterBufferHEVC *)b->data;
+        else if (b->type == VAIQMatrixBufferType && b->size >= sizeof(*iq))
+            iq = (const VAIQMatrixBufferHEVC *)b->data;
+    }
+    if (!pic)
+        return VA_STATUS_ERROR_INVALID_BUFFER;
+
+    uint32_t sps_sig[7] = {
+        pic->pic_width_in_luma_samples,
+        pic->pic_height_in_luma_samples,
+        pic->pic_fields.value,
+        pic->slice_parsing_fields.value & ~(7U << 11), /* ignore per-pic RAP/IDR/Intra bits */
+        ((uint32_t)pic->sps_max_dec_pic_buffering_minus1 << 16) |
+            ((uint32_t)pic->bit_depth_luma_minus8 << 8) |
+            pic->bit_depth_chroma_minus8,
+        ((uint32_t)pic->log2_min_luma_coding_block_size_minus3 << 16) |
+            ((uint32_t)pic->log2_diff_max_min_luma_coding_block_size << 8) |
+            pic->num_short_term_ref_pic_sets,
+        (uint32_t)pic->init_qp_minus26,
+    };
+    uint32_t sig_crc = crc32_simple(sps_sig, sizeof(sps_sig));
+    if (iq)
+        sig_crc ^= crc32_simple(iq, sizeof(*iq));
+
+    bool need_hdrs = !c->h264_sps_pps_sent ||
+                     (sig_crc != c->last_sps_crc) ||
+                     pic->slice_parsing_fields.bits.RapPicFlag ||
+                     pic->slice_parsing_fields.bits.IdrPicFlag;
+
+    size_t pos = 0;
+    if (need_hdrs) {
+        size_t hdr_len = iris_hevc_emit_vps_sps_pps(
+            pic, iq, c->config.profile, c->width, c->height,
+            dst + pos, cap - pos);
+        if (hdr_len == 0)
+            return VA_STATUS_ERROR_ALLOCATION_FAILED;
+        pos += hdr_len;
+        c->h264_sps_pps_sent = true;
+        c->last_sps_crc = sig_crc;
+    }
+
+    for (uint32_t i = 0; i < c->num_render_bufs; i++) {
+        iris_buffer_t *sp_buf = iris_get_buffer(d, c->render_bufs[i]);
+        if (!sp_buf || !sp_buf->data || sp_buf->type != VASliceParameterBufferType)
+            continue;
+
+        iris_buffer_t *sd_buf = NULL;
+        for (uint32_t k = i + 1; k < c->num_render_bufs; k++) {
+            iris_buffer_t *cand = iris_get_buffer(d, c->render_bufs[k]);
+            if (cand && cand->type == VASliceDataBufferType) {
+                sd_buf = cand;
+                break;
+            }
+            if (cand && cand->type == VASliceParameterBufferType)
+                break;
+        }
+        if (!sd_buf || !sd_buf->data)
+            continue;
+
+        const uint8_t *sd = (const uint8_t *)sd_buf->data;
+        const VASliceParameterBufferHEVC *sp =
+            (const VASliceParameterBufferHEVC *)sp_buf->data;
+        for (uint32_t j = 0; j < sp_buf->num_elements; j++) {
+            uint32_t off = sp[j].slice_data_offset;
+            uint32_t sz = sp[j].slice_data_size;
+            if (off >= sd_buf->size || sz == 0)
+                continue;
+            if (off + sz > sd_buf->size)
+                sz = sd_buf->size - off;
+            const uint8_t *slice_ptr = sd + off;
+            if (!has_annexb_start_code(slice_ptr, sz)) {
+                if (pos + 4 + sz > cap)
+                    return VA_STATUS_ERROR_ALLOCATION_FAILED;
+                dst[pos++] = 0x00;
+                dst[pos++] = 0x00;
+                dst[pos++] = 0x00;
+                dst[pos++] = 0x01;
+            } else {
+                if (pos + sz > cap)
+                    return VA_STATUS_ERROR_ALLOCATION_FAILED;
+            }
+            memcpy(dst + pos, slice_ptr, sz);
+            pos += sz;
+        }
+    }
+
+    if (pos == 0)
+        return VA_STATUS_ERROR_INVALID_BUFFER;
+    *out_len = pos;
+    return VA_STATUS_SUCCESS;
+}
+
 static VAStatus build_vp9_au(
     iris_driver_data_t *d, iris_context_t *c,
     uint8_t *dst, size_t cap, size_t *out_len)
@@ -518,6 +647,8 @@ VAStatus iris_dec_end_picture(
 
     if (c->v4l2_fourcc == V4L2_PIX_FMT_H264)
         st = build_h264_au(d, c, dst, cap, &au_len);
+    else if (c->v4l2_fourcc == V4L2_PIX_FMT_HEVC)
+        st = build_hevc_au(d, c, dst, cap, &au_len);
     else if (c->v4l2_fourcc == V4L2_PIX_FMT_VP9)
         st = build_vp9_au(d, c, dst, cap, &au_len);
     else

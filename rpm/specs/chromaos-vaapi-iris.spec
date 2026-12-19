@@ -2,7 +2,7 @@
 
 Name:           chromaos-vaapi-iris
 Version:        1.0.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Userspace VA-API driver for Qualcomm Iris V4L2 video codec (SM8750)
 License:        MIT
 URL:            https://code002.xyz
@@ -24,7 +24,8 @@ ChromaOS userspace VA-API driver (msm_drv_video.so) bridging libva DRM/Wayland
 to Qualcomm qcom_iris V4L2 stateful M2M hardware video decode and encode
 (/dev/video0, /dev/video1) on Snapdragon 8 Elite (SM8750) / Xiaomi Pad 8 Pro.
 
-Supports H.264 decode & encode, VP9 decode, HEVC encode, and zero-copy
+Supports H.264 decode & encode, HEVC Main/Main10 decode & Main encode,
+VP9 Profile 0/2 (8/10-bit) decode, P010/NV12 surfaces, and zero-copy
 DRM PRIME_2 surface export.
 
 %prep

@@ -26,6 +26,7 @@ shared_module(
         'driver.c',
         'surface.c',
         'h264_bitstream.c',
+        'hevc_bitstream.c',
         'v4l2_dec.c',
         'v4l2_enc.c',
     ],
