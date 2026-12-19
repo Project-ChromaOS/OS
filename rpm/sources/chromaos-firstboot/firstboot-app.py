@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import pwd
 import re
+import shutil
 import subprocess
 import sys
 
@@ -118,6 +120,60 @@ class WifiWorker(QThread):
             self.connected.emit(ok, msg)
 
 
+def apply_system_locale(lang: str) -> None:
+    is_zh = lang.startswith("zh")
+    lang_list = "zh_CN:zh" if is_zh else "en_US:en"
+    pathlib.Path("/etc/locale.conf").write_text(
+        f"LANG={lang}\nLANGUAGE={lang_list}\nLC_MESSAGES={lang}\n",
+        encoding="utf-8",
+    )
+    run_cmd(["localectl", "set-locale", f"LANG={lang}", f"LANGUAGE={lang_list}"], check=False)
+
+
+def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) -> None:
+    is_zh = lang.startswith("zh")
+    lang_code = "zh_CN" if is_zh else "en_US"
+    try:
+        pw = pwd.getpwnam(user)
+    except KeyError:
+        return
+    home = pathlib.Path(pw.pw_dir)
+    cfg_dir = home / ".config"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+
+    (cfg_dir / "plasma-localerc").write_text(
+        f"[Formats]\nLANG={lang}\n\n[Translations]\nLANGUAGE={lang_code}\n",
+        encoding="utf-8",
+    )
+
+    if fcitx:
+        env_dir = cfg_dir / "environment.d"
+        env_dir.mkdir(parents=True, exist_ok=True)
+        (env_dir / "60-chromaos-im.conf").write_text(
+            "QT_IM_MODULE=fcitx\nXMODIFIERS=@im=fcitx\n",
+            encoding="utf-8",
+        )
+        if desktop == "kde":
+            (cfg_dir / "kwinrc").write_text(
+                "[Wayland]\nInputMethod[$e]=/usr/share/applications/org.fcitx.Fcitx5.desktop\n",
+                encoding="utf-8",
+            )
+
+    for root, dirs, files in os.walk(cfg_dir):
+        os.chown(root, pw.pw_uid, pw.pw_gid)
+        for d in dirs:
+            os.chown(os.path.join(root, d), pw.pw_uid, pw.pw_gid)
+        for f in files:
+            os.chown(os.path.join(root, f), pw.pw_uid, pw.pw_gid)
+
+    acct_dir = pathlib.Path("/var/lib/AccountsService/users")
+    acct_dir.mkdir(parents=True, exist_ok=True)
+    (acct_dir / user).write_text(
+        f"[User]\nLanguage={lang}\nSystemAccount=false\n",
+        encoding="utf-8",
+    )
+
+
 class InstallWorker(QThread):
     log_line = pyqtSignal(str)
     progress = pyqtSignal(int)
@@ -156,7 +212,7 @@ class InstallWorker(QThread):
             mirror = self.cfg["mirror"]
 
             self.log_line.emit(f"Setting locale={lang}, timezone={tz}, hostname={host}...")
-            pathlib.Path("/etc/locale.conf").write_text(f"LANG={lang}\n", encoding="utf-8")
+            apply_system_locale(lang)
             run_cmd(["timedatectl", "set-timezone", tz], check=False)
             pathlib.Path("/etc/hostname").write_text(f"{host}\n", encoding="utf-8")
             run_cmd(["hostnamectl", "set-hostname", host], check=False)
@@ -178,7 +234,11 @@ class InstallWorker(QThread):
                 pkgs = list(ed["packages"])
                 opt_pkgs = list(ed.get("optional_packages", []))
                 if lang.startswith("zh"):
-                    pkgs.append("glibc-langpack-zh")
+                    pkgs.extend(["glibc-langpack-zh", "google-noto-sans-cjk-vf-fonts"])
+                    opt_pkgs.append("langpacks-zh_CN")
+                else:
+                    pkgs.append("glibc-langpack-en")
+                    opt_pkgs.append("langpacks-en")
                 if fcitx:
                     opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-autostart"])
                 if gaming and "gaming" in editions:
@@ -200,6 +260,16 @@ class InstallWorker(QThread):
                     run_cmd(["systemctl", "enable", f"{unit}.service"], check=False)
                 run_cmd(["systemctl", "set-default", ed.get("default_target", "graphical.target")], check=False)
 
+                if shutil.which("flatpak"):
+                    self.log_line.emit("Configuring Flathub remote...")
+                    try:
+                        subprocess.run(
+                            ["flatpak", "remote-add", "--if-not-exists", "--system", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"],
+                            check=False, text=True, capture_output=True, timeout=20,
+                        )
+                    except Exception:
+                        pass
+
                 if autologin:
                     if desktop == "kde":
                         d = pathlib.Path("/etc/sddm.conf.d")
@@ -213,6 +283,7 @@ class InstallWorker(QThread):
                         g.parent.mkdir(parents=True, exist_ok=True)
                         g.write_text(f"[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin={user}\n", encoding="utf-8")
 
+            configure_user_desktop_env(user, lang, desktop, fcitx)
             self.progress.emit(95)
             DONE_MARKER.write_text("completed\n", encoding="utf-8")
             run_cmd(["systemctl", "disable", "chromaos-firstboot.service"], check=False)
@@ -347,6 +418,11 @@ class OobeBackend(QObject):
             self._append_log(f"FAILED: {msg}")
         self._done = ok
         self.doneChanged.emit()
+
+    @pyqtSlot()
+    def enterDesktopNow(self) -> None:
+        run_cmd(["systemctl", "start", "--no-block", "display-manager.service"], check=False)
+        QGuiApplication.quit()
 
     @pyqtSlot()
     def rebootNow(self) -> None:

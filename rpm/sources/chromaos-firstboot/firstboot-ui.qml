@@ -44,8 +44,8 @@ ApplicationWindow {
         fcitx: "安装中文拼音输入法（Fcitx5）",
         iTitle: "正在为你安装 ChromaOS",
         iSub: "正在配置系统并下载桌面环境，请勿断电。",
-        iDone: "全部安装与配置完成，重启即可进入新桌面！",
-        back: "返回", next: "继续", start: "开始安装", reboot: "立即重启进入桌面",
+        iDone: "全部安装与配置完成！可直接进入新桌面或重启系统。",
+        back: "返回", next: "继续", start: "开始安装", enterDesktop: "立即进入桌面", reboot: "重启系统",
         online: "已连接", offline: "未连接网络"
     })
     readonly property var stringsEn: ({
@@ -74,8 +74,8 @@ ApplicationWindow {
         fcitx: "Add Chinese Pinyin Input Method (Fcitx5)",
         iTitle: "Installing ChromaOS",
         iSub: "Applying system settings and installing packages...",
-        iDone: "Everything is ready. Restart to enter your desktop!",
-        back: "Back", next: "Continue", start: "Install Now", reboot: "Restart into Desktop",
+        iDone: "Everything is ready. Enter your desktop now or restart.",
+        back: "Back", next: "Continue", start: "Install Now", enterDesktop: "Enter Desktop", reboot: "Restart",
         online: "Connected", offline: "Not connected"
     })
     function t(k) { return (lang === "zh" ? stringsZh : stringsEn)[k] }
@@ -443,9 +443,20 @@ ApplicationWindow {
                                 background: null
                             }
                         }
-                        LightBtn {
-                            primary: true; visible: backend.installDone; text: t("reboot")
-                            onClicked: backend.rebootNow()
+                        RowLayout {
+                            visible: backend.installDone
+                            spacing: 10
+                            LightBtn {
+                                primary: true
+                                visible: win.selectedDe !== "minimal"
+                                text: t("enterDesktop")
+                                onClicked: backend.enterDesktopNow()
+                            }
+                            LightBtn {
+                                primary: win.selectedDe === "minimal"
+                                text: t("reboot")
+                                onClicked: backend.rebootNow()
+                            }
                         }
                     }
                 }

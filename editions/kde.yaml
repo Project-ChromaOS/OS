@@ -37,6 +37,8 @@ packages:
   - qt6-qtvirtualkeyboard
 optional_packages:
   - plasma-discover
+  - plasma-discover-flatpak
+  - okular
   - maliit-keyboard
   - snapshot
   - pipewire-gstreamer

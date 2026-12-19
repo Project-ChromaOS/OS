@@ -15,9 +15,12 @@ packages:
   - pipewire
   - pipewire-alsa
   - pipewire-pulseaudio
+  - pipewire-utils
   - wireplumber
   - alsa-ucm
   - alsa-utils
+  - flatpak
+  - tuned-ppd
   - mesa-dri-drivers
   - mesa-vulkan-drivers
   - vulkan-loader
@@ -49,11 +52,17 @@ optional_packages:
   - vulkan-tools
   - mesa-demos
   - wireguard-tools
+  - v4l-utils
+  - libcamera-tools
+  - langpacks-en
+  - langpacks-zh_CN
 systemd_enable:
   - NetworkManager
   - bluetooth
   - sshd
   - systemd-oomd
   - systemd-timesyncd
+  - tuned
+  - tuned-ppd
 systemd_disable:
   - NetworkManager-wait-online

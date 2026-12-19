@@ -13,6 +13,10 @@ Source1:        10-chromaos-wifi.conf
 Source2:        50-chromaos-adreno.conf
 Source3:        50-chromaos-wheel.rules
 Source4:        zram-generator.conf
+Source5:        99-chromaos-gaming.conf
+Source6:        99-chromaos-realtime.conf
+Source7:        60-chromaos-iosched.rules
+Source8:        99-chromaos-journald.conf
 
 %description
 Desktop ergonomics and hardware tuning defaults for ChromaOS on high-DPI
@@ -26,6 +30,10 @@ install -Dpm 0644 %{SOURCE1} %{buildroot}%{_sysconfdir}/NetworkManager/conf.d/10
 install -Dpm 0644 %{SOURCE2} %{buildroot}%{_sysconfdir}/environment.d/50-chromaos-adreno.conf
 install -Dpm 0644 %{SOURCE3} %{buildroot}%{_sysconfdir}/polkit-1/rules.d/50-chromaos-wheel.rules
 install -Dpm 0644 %{SOURCE4} %{buildroot}%{_sysconfdir}/systemd/zram-generator.conf
+install -Dpm 0644 %{SOURCE5} %{buildroot}%{_sysctldir}/99-chromaos-gaming.conf
+install -Dpm 0644 %{SOURCE6} %{buildroot}%{_sysconfdir}/security/limits.d/99-chromaos-realtime.conf
+install -Dpm 0644 %{SOURCE7} %{buildroot}%{_udevrulesdir}/60-chromaos-iosched.rules
+install -Dpm 0644 %{SOURCE8} %{buildroot}%{_sysconfdir}/systemd/journald.conf.d/99-chromaos-journald.conf
 
 %files
 %config(noreplace) %{_sysconfdir}/sddm.conf.d/10-chromaos-wayland.conf
@@ -33,3 +41,7 @@ install -Dpm 0644 %{SOURCE4} %{buildroot}%{_sysconfdir}/systemd/zram-generator.c
 %config(noreplace) %{_sysconfdir}/environment.d/50-chromaos-adreno.conf
 %config(noreplace) %{_sysconfdir}/polkit-1/rules.d/50-chromaos-wheel.rules
 %config(noreplace) %{_sysconfdir}/systemd/zram-generator.conf
+%config(noreplace) %{_sysctldir}/99-chromaos-gaming.conf
+%config(noreplace) %{_sysconfdir}/security/limits.d/99-chromaos-realtime.conf
+%{_udevrulesdir}/60-chromaos-iosched.rules
+%config(noreplace) %{_sysconfdir}/systemd/journald.conf.d/99-chromaos-journald.conf
