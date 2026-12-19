@@ -17,6 +17,9 @@ optional_packages:
   - snapshot
   - pipewire-gstreamer
   - gstreamer1-plugins-good
+  - gstreamer1-plugins-ugly-free
+  - gstreamer1-plugin-openh264
+  - ffmpeg-free
   - firefox
 systemd_enable:
   - gdm

@@ -1,0 +1,11 @@
+[Unit]
+Description=Provision persistent WCN7860 Bluetooth public BD_ADDR
+After=systemd-udevd.service
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/chromaos/piano-bt-addr
+
+[Install]
+WantedBy=bluetooth.target multi-user.target

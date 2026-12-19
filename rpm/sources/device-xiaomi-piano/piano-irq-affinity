@@ -1,6 +1,5 @@
 #!/bin/sh
 set -u
-sleep 5
 cpu=1
 awk '/ufshcd|DP_EXT_IRQ|ce[0-9]|mhi|msm|dsi_isr|gpu-irq|spi1\.0|gpi-dma|88c000\.i2c|a94000\.i2c|xhci|glink-smem/ {
   gsub(":", "", $1);

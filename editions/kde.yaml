@@ -35,14 +35,19 @@ packages:
   - xwaylandvideobridge
   - xorg-x11-server-Xwayland
   - qt6-qtvirtualkeyboard
-optional_packages:
+  - plasma-keyboard
   - plasma-discover
   - plasma-discover-flatpak
-  - okular
-  - maliit-keyboard
+  - kde-connect
   - snapshot
   - pipewire-gstreamer
   - gstreamer1-plugins-good
+  - gstreamer1-plugins-ugly-free
+  - gstreamer1-plugin-openh264
+  - ffmpeg-free
+optional_packages:
+  - okular
+  - maliit-keyboard
   - firefox
   - spectrwm
 systemd_enable:

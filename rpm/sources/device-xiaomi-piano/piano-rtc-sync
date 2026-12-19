@@ -1,0 +1,20 @@
+#!/bin/sh
+set -u
+
+rtc_dev=""
+for entry in /sys/class/rtc/rtc*; do
+  [ -r "$entry/name" ] || continue
+  case "$(cat "$entry/name" 2>/dev/null || true)" in
+    *rtc-pm8xxx*)
+      rtc_dev="/dev/$(basename "$entry")"
+      break
+      ;;
+  esac
+done
+
+if [ -z "$rtc_dev" ] && [ -c /dev/rtc1 ]; then
+  rtc_dev="/dev/rtc1"
+fi
+
+[ -n "$rtc_dev" ] && [ -c "$rtc_dev" ] || exit 0
+exec hwclock --rtc="$rtc_dev" --hctosys --utc

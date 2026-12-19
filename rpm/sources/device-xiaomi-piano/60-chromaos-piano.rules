@@ -1,3 +1,5 @@
 KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="hidraw", GROUP="input", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="input", KERNEL=="event*", GROUP="input", MODE="0660"
+SUBSYSTEM=="rtc", ATTR{name}=="*rtc-pm8xxx*", OPTIONS+="link_priority=100", SYMLINK+="rtc"
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="piano-bt-addr.service"

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -u
+
+case "${1:-}" in
+  pre)
+    nmcli radio wifi off >/dev/null 2>&1 || true
+    sleep 0.2
+    modprobe -r qrtr_mhi ath12k_wifi7 ath12k >/dev/null 2>&1 || true
+    ;;
+  post)
+    modprobe ath12k_wifi7 >/dev/null 2>&1 || true
+    modprobe -q qrtr_mhi >/dev/null 2>&1 || true
+    nmcli radio wifi on >/dev/null 2>&1 || true
+    ;;
+esac
+
+exit 0

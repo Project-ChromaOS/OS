@@ -1,0 +1,52 @@
+#!/bin/sh
+set -u
+
+chmod 0755 /var/lib/bluetooth 2>/dev/null || true
+
+i=0
+while [ "$i" -lt 50 ]; do
+  [ -e /sys/class/bluetooth/hci0 ] && break
+  sleep 0.1
+  i=$((i + 1))
+done
+
+[ -e /sys/class/bluetooth/hci0 ] || exit 0
+
+if timeout 3 btmgmt info </dev/null 2>/dev/null | grep -q 'hci0:'; then
+  exit 0
+fi
+
+if ! timeout 3 btmgmt extinfo </dev/null 2>/dev/null | grep -q 'missing options: public-address'; then
+  exit 0
+fi
+
+seed=""
+if [ -r /etc/machine-id ]; then
+  seed=$(cat /etc/machine-id 2>/dev/null || true)
+fi
+if [ -z "$seed" ]; then
+  seed=$(cat /sys/firmware/devicetree/base/serial-number 2>/dev/null || echo "chromaos-piano")
+fi
+
+hex=$(printf '%s' "$seed" | sha256sum | cut -c1-12 | tr '[:lower:]' '[:upper:]')
+b0=$(( (0x$(printf '%.2s' "$hex") & 254) | 2 ))
+bdaddr=$(printf '%02X:%s:%s:%s:%s:%s' \
+  "$b0" \
+  "$(printf '%s' "$hex" | cut -c3-4)" \
+  "$(printf '%s' "$hex" | cut -c5-6)" \
+  "$(printf '%s' "$hex" | cut -c7-8)" \
+  "$(printf '%s' "$hex" | cut -c9-10)" \
+  "$(printf '%s' "$hex" | cut -c11-12)")
+
+timeout 3 btmgmt --index 0 public-addr "$bdaddr" </dev/null >/dev/null 2>&1 || true
+
+j=0
+while [ "$j" -lt 20 ]; do
+  if timeout 2 btmgmt info </dev/null 2>/dev/null | grep -q 'hci0:'; then
+    exit 0
+  fi
+  sleep 0.1
+  j=$((j + 1))
+done
+
+exit 0

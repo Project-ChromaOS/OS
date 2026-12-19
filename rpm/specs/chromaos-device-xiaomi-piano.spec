@@ -3,7 +3,7 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
 License:        MIT
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
@@ -24,11 +24,21 @@ Source11:       chromaos-piano.conf
 Source12:       60-chromaos-piano.rules
 Source13:       99-chromaos-netbuf.conf
 Source14:       ucm-stage.tar.gz
+Source15:       piano-rtc-sync
+Source16:       piano-rtc-sync.service
+Source17:       piano-bt-addr
+Source18:       piano-bt-addr.service
+Source19:       chromaos-bluetooth.conf
+Source20:       chromaos-wifi-sleep
+Source21:       s5kjn1.yaml
+Source22:       ov32d40.yaml
 
 AutoReqProv:    no
 Requires:       systemd
 Requires:       alsa-ucm
 Requires:       kmod
+Requires:       bluez
+Requires:       util-linux
 
 %description
 Hardware enablement package for Xiaomi Pad 8 Pro (piano / Qualcomm SM8750)
@@ -44,25 +54,34 @@ install -Dpm 0755 %{SOURCE2} %{buildroot}%{_bindir}/zikway-xbox-remap
 install -Dpm 0755 %{SOURCE3} %{buildroot}%{_libexecdir}/chromaos/piano-early-drm
 install -Dpm 0755 %{SOURCE4} %{buildroot}%{_libexecdir}/chromaos/piano-irq-affinity
 install -Dpm 0755 %{SOURCE5} %{buildroot}%{_libexecdir}/chromaos/piano-perf-tune
+install -Dpm 0755 %{SOURCE15} %{buildroot}%{_libexecdir}/chromaos/piano-rtc-sync
+install -Dpm 0755 %{SOURCE17} %{buildroot}%{_libexecdir}/chromaos/piano-bt-addr
+install -Dpm 0755 %{SOURCE20} %{buildroot}%{_prefix}/lib/systemd/system-sleep/chromaos-wifi-sleep
 
 install -Dpm 0644 %{SOURCE6}  %{buildroot}%{_unitdir}/piano-early-drm.service
 install -Dpm 0644 %{SOURCE7}  %{buildroot}%{_unitdir}/piano-touchd.service
 install -Dpm 0644 %{SOURCE8}  %{buildroot}%{_unitdir}/piano-irq-affinity.service
 install -Dpm 0644 %{SOURCE9}  %{buildroot}%{_unitdir}/piano-perf-tune.service
 install -Dpm 0644 %{SOURCE10} %{buildroot}%{_unitdir}/zikway-xbox-remap.service
+install -Dpm 0644 %{SOURCE16} %{buildroot}%{_unitdir}/piano-rtc-sync.service
+install -Dpm 0644 %{SOURCE18} %{buildroot}%{_unitdir}/piano-bt-addr.service
 
 install -Dpm 0644 %{SOURCE11} %{buildroot}%{_modulesloaddir}/chromaos-piano.conf
 install -Dpm 0644 %{SOURCE12} %{buildroot}%{_udevrulesdir}/60-chromaos-piano.rules
 install -Dpm 0644 %{SOURCE13} %{buildroot}%{_sysctldir}/99-chromaos-netbuf.conf
+install -Dpm 0644 %{SOURCE19} %{buildroot}%{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf
+install -Dpm 0644 %{SOURCE21} %{buildroot}%{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
+install -Dpm 0644 %{SOURCE22} %{buildroot}%{_datadir}/libcamera/ipa/simple/ov32d40.yaml
 
 mkdir -p %{buildroot}%{_datadir}/alsa
 tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
 
 %post
-%systemd_post piano-early-drm.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+%systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/dev/null 2>&1 || true
 
 %preun
-%systemd_preun piano-early-drm.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+%systemd_preun piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
 
 %postun
 %systemd_postun_with_restart piano-touchd.service zikway-xbox-remap.service
@@ -77,7 +96,13 @@ tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
 %{_unitdir}/piano-irq-affinity.service
 %{_unitdir}/piano-perf-tune.service
 %{_unitdir}/zikway-xbox-remap.service
+%{_unitdir}/piano-rtc-sync.service
+%{_unitdir}/piano-bt-addr.service
+%{_prefix}/lib/systemd/system-sleep/chromaos-wifi-sleep
+%{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf
 %{_modulesloaddir}/chromaos-piano.conf
 %{_udevrulesdir}/60-chromaos-piano.rules
 %{_sysctldir}/99-chromaos-netbuf.conf
 %{_datadir}/alsa/
+%{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
+%{_datadir}/libcamera/ipa/simple/ov32d40.yaml

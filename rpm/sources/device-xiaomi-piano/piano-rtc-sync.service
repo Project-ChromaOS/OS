@@ -1,0 +1,13 @@
+[Unit]
+Description=Synchronize system clock from Qualcomm PMIC RTC (rtc-pm8xxx)
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=sysinit.target time-sync.target systemd-timesyncd.service systemd-journald.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/chromaos/piano-rtc-sync
+
+[Install]
+WantedBy=sysinit.target

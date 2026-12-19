@@ -2,7 +2,7 @@
 
 Name:           chromaos-desktop-config
 Version:        45
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Tablet Wayland, Adreno Turnip, zram, and Wi-Fi defaults for ChromaOS
 License:        MIT
 URL:            https://code002.xyz
@@ -17,6 +17,8 @@ Source5:        99-chromaos-gaming.conf
 Source6:        99-chromaos-realtime.conf
 Source7:        60-chromaos-iosched.rules
 Source8:        99-chromaos-journald.conf
+Source9:        10-chromaos-sleep.conf
+Source10:       10-chromaos-power.conf
 
 %description
 Desktop ergonomics and hardware tuning defaults for ChromaOS on high-DPI
@@ -34,6 +36,8 @@ install -Dpm 0644 %{SOURCE5} %{buildroot}%{_sysctldir}/99-chromaos-gaming.conf
 install -Dpm 0644 %{SOURCE6} %{buildroot}%{_sysconfdir}/security/limits.d/99-chromaos-realtime.conf
 install -Dpm 0644 %{SOURCE7} %{buildroot}%{_udevrulesdir}/60-chromaos-iosched.rules
 install -Dpm 0644 %{SOURCE8} %{buildroot}%{_sysconfdir}/systemd/journald.conf.d/99-chromaos-journald.conf
+install -Dpm 0644 %{SOURCE9} %{buildroot}%{_sysconfdir}/systemd/sleep.conf.d/10-chromaos-sleep.conf
+install -Dpm 0644 %{SOURCE10} %{buildroot}%{_sysconfdir}/systemd/logind.conf.d/10-chromaos-power.conf
 
 %files
 %config(noreplace) %{_sysconfdir}/sddm.conf.d/10-chromaos-wayland.conf
@@ -45,3 +49,5 @@ install -Dpm 0644 %{SOURCE8} %{buildroot}%{_sysconfdir}/systemd/journald.conf.d/
 %config(noreplace) %{_sysconfdir}/security/limits.d/99-chromaos-realtime.conf
 %{_udevrulesdir}/60-chromaos-iosched.rules
 %config(noreplace) %{_sysconfdir}/systemd/journald.conf.d/99-chromaos-journald.conf
+%config(noreplace) %{_sysconfdir}/systemd/sleep.conf.d/10-chromaos-sleep.conf
+%config(noreplace) %{_sysconfdir}/systemd/logind.conf.d/10-chromaos-power.conf

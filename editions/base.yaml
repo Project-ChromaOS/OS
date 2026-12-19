@@ -18,9 +18,14 @@ packages:
   - pipewire-utils
   - wireplumber
   - alsa-ucm
+  - alsa-ucm-utils
   - alsa-utils
+  - iputils
+  - qrtr
   - flatpak
   - tuned-ppd
+  - pciutils
+  - usbutils
   - mesa-dri-drivers
   - mesa-vulkan-drivers
   - vulkan-loader

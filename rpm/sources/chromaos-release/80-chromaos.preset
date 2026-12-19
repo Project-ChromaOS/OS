@@ -4,10 +4,14 @@ enable sshd.service
 enable systemd-oomd.service
 enable systemd-timesyncd.service
 enable piano-early-drm.service
+enable piano-rtc-sync.service
+enable piano-bt-addr.service
 enable piano-touchd.service
 enable piano-irq-affinity.service
 enable piano-perf-tune.service
 enable zikway-xbox-remap.service
+enable tuned.service
+enable tuned-ppd.service
 enable sddm.service
 enable gdm.service
 disable NetworkManager-wait-online.service

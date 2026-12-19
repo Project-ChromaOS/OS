@@ -3,9 +3,16 @@ set -u
 for mod in phy_qcom_qmp_combo fsa4480 qcom_q6v5_pas ucsi_glink pmic_glink_altmode msm spi_geni_qcom nt36532e_thp uinput q6prm q6prm_clocks snd_q6apm q6apm_lpass_dais q6apm_dai; do
   modprobe -q "$mod" || true
 done
+has_drm_card() {
+  for dev in /dev/dri/card*; do
+    [ -e "$dev" ] && return 0
+  done
+  return 1
+}
+
 i=0
 while [ "$i" -lt 60 ]; do
-  [ -e /dev/dri/renderD128 ] && [ -e /dev/dri/card0 ] && break
+  [ -e /dev/dri/renderD128 ] && has_drm_card && break
   sleep 0.25
   i=$((i + 1))
 done
