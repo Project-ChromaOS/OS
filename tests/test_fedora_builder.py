@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Unit tests for ChromaOS Fedora 45 distribution builder."""
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def load_mod(name: str, path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+    return mod
+
+
+common = load_mod("common", REPO_ROOT / "tools" / "common.py")
+validate_board = load_mod("validate_board", REPO_ROOT / "tools" / "validate-board.py")
+pack_image = load_mod("pack_image", REPO_ROOT / "tools" / "pack-image.py")
+
+
+class TestFedoraBuilder(unittest.TestCase):
+    def test_board_manifest_loads(self) -> None:
+        errs = validate_board.validate("xiaomi-piano", "kde", "gaming", strict_files=False)
+        self.assertEqual(errs, [])
+
+    def test_edition_inheritance(self) -> None:
+        kde = common.load_edition("kde", "gaming")
+        self.assertEqual(kde["default_target"], "graphical.target")
+        self.assertIn("fedora-release", kde["packages"])
+        self.assertIn("plasma-desktop", kde["packages"])
+        self.assertIn("waydroid", kde["optional_packages"])
+        self.assertIn("sddm", kde["systemd_enable"])
+
+        gnome = common.load_edition("gnome")
+        self.assertEqual(gnome["default_target"], "graphical.target")
+        self.assertIn("gnome-shell", gnome["packages"])
+        self.assertIn("gdm", gnome["systemd_enable"])
+
+    def test_bls_entry_loopback_and_raw(self) -> None:
+        board = common.load_board("xiaomi-piano")
+        loop_txt = pack_image.render_bls_entry(board, "kde", "loopback")
+        self.assertIn("ChromaOS 45 KDE", loop_txt)
+        self.assertIn("chroma.img=/chromaos/chromaos-fedora.img", loop_txt)
+        self.assertIn("chroma.rootpart=0", loop_txt)
+
+        raw_txt = pack_image.render_bls_entry(board, "gnome", "raw")
+        self.assertIn("ChromaOS 45 GNOME", raw_txt)
+        self.assertIn("chroma.rootdev=PARTLABEL=chromaos-root", raw_txt)
+
+    def test_rpm_specs_present(self) -> None:
+        specs = {p.name for p in (REPO_ROOT / "rpm" / "specs").glob("*.spec")}
+        self.assertTrue(
+            {
+                "chromaos-release.spec",
+                "chromaos-desktop-config.spec",
+                "kernel-chromaos.spec",
+                "chromaos-firmware.spec",
+                "chromaos-device-xiaomi-piano.spec",
+            }.issubset(specs)
+        )
+
+    def test_initramfs_compile_if_cross_gcc_available(self) -> None:
+        if not shutil.which("aarch64-linux-gnu-gcc"):
+            self.skipTest("aarch64-linux-gnu-gcc not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "initrd.img"
+            subprocess.run(
+                ["bash", str(REPO_ROOT / "initramfs" / "build_initrd.sh"), str(out)],
+                check=True,
+            )
+            self.assertTrue(out.is_file())
+            self.assertGreater(out.stat().st_size, 10_000)
+
+
+if __name__ == "__main__":
+    unittest.main()

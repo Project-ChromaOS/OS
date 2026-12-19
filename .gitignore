@@ -1,0 +1,12 @@
+out/
+work/
+dist/
+*.img
+*.img.gz
+*.img.zst
+*.tar.xz
+*.tar.zst
+*.rpm
+__pycache__/
+*.pyc
+.pytest_cache/

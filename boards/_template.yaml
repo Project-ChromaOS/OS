@@ -1,0 +1,47 @@
+board: example-board
+name: Example Device
+vendor: example
+codename: example
+soc: sm8750
+gpu_profile: qcom-adreno
+
+distro:
+  fedora_release: "45"
+  default_desktop: kde
+  hostname: chromaos-example
+  default_user: chroma
+
+boot:
+  uefi_repo: Project-ChromaOS/UEFI-ChromaOS
+  bootmgr: external
+  esp_subdir: chromaos
+  image_relpath: /chromaos/chromaos-fedora.img
+  rootpart: 0
+  timeout: 3
+  cmdline:
+    - rw
+    - selinux=0
+    - cpuidle.governor=teo
+  early_modules:
+    - msm
+  drm_wait_paths:
+    - /dev/dri/renderD128
+
+kernel:
+  version: 7.4.0-rc6-piano-fydeos
+  image: ../device-example/kernel/Image
+  dtb: ../device-example/kernel/sm8750-example.dtb
+  modules_tar: ../device-example/kernel/modules.tar.zst
+
+firmware:
+  sets:
+    - common/regulatory
+
+image:
+  default_mode: loopback
+  default_size_gb: 16
+  label: chromaos-root
+
+desktop:
+  display_mode: 1920x1080
+  turnip_tu_debug: noubwc

@@ -1,0 +1,58 @@
+name: base
+description: Core Fedora 45 ARM64 base system for ChromaOS
+default_target: multi-user.target
+packages:
+  - fedora-release
+  - dnf5
+  - systemd
+  - systemd-udev
+  - systemd-oomd-defaults
+  - zram-generator-defaults
+  - NetworkManager
+  - NetworkManager-wifi
+  - wpa_supplicant
+  - bluez
+  - pipewire
+  - pipewire-alsa
+  - pipewire-pulseaudio
+  - wireplumber
+  - alsa-ucm
+  - alsa-utils
+  - mesa-dri-drivers
+  - mesa-vulkan-drivers
+  - vulkan-loader
+  - libdrm
+  - dbus-daemon
+  - sudo
+  - passwd
+  - shadow-utils
+  - openssh-server
+  - curl
+  - ca-certificates
+  - polkit
+  - udisks2
+  - upower
+  - fuse3
+  - e2fsprogs
+  - parted
+  - util-linux
+  - zstd
+  - kmod
+  - glibc-langpack-en
+  - glibc-langpack-zh
+  - google-noto-sans-cjk-vf-fonts
+  - bash-completion
+  - vim-minimal
+optional_packages:
+  - plymouth
+  - vulkan-tools
+  - mesa-demos
+  - wireguard-tools
+systemd_enable:
+  - NetworkManager
+  - bluetooth
+  - sshd
+  - systemd-oomd
+  - systemd-timesyncd
+systemd_disable:
+  - NetworkManager-wait-online

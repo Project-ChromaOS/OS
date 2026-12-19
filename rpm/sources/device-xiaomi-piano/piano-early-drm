@@ -1,0 +1,12 @@
+#!/bin/sh
+set -u
+for mod in phy_qcom_qmp_combo fsa4480 qcom_q6v5_pas ucsi_glink pmic_glink_altmode msm spi_geni_qcom nt36532e_thp uinput; do
+  modprobe -q "$mod" || true
+done
+i=0
+while [ "$i" -lt 60 ]; do
+  [ -e /dev/dri/renderD128 ] && [ -e /dev/dri/card0 ] && break
+  sleep 0.25
+  i=$((i + 1))
+done
+exit 0

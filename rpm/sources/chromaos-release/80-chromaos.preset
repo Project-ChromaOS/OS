@@ -1,0 +1,13 @@
+enable NetworkManager.service
+enable bluetooth.service
+enable sshd.service
+enable systemd-oomd.service
+enable systemd-timesyncd.service
+enable piano-early-drm.service
+enable piano-touchd.service
+enable piano-irq-affinity.service
+enable piano-perf-tune.service
+enable zikway-xbox-remap.service
+enable sddm.service
+enable gdm.service
+disable NetworkManager-wait-online.service

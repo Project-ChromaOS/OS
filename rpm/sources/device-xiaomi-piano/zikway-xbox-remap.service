@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-remap Zikway 3537:1041 HID gamepad right stick to Xbox 360 via uinput
+After=systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStartPre=/sbin/modprobe -q uinput
+ExecStart=/usr/bin/zikway-xbox-remap --watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

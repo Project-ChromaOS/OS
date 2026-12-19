@@ -1,0 +1,10 @@
+[Unit]
+Description=Balanced CPU/GPU efficiency and thermal tuning for Xiaomi Pad 8 Pro
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/chromaos/piano-perf-tune
+
+[Install]
+WantedBy=multi-user.target

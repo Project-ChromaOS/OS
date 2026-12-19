@@ -1,0 +1,14 @@
+[Unit]
+Description=Novatek NT36532E THP touchscreen uinput daemon
+After=piano-early-drm.service systemd-udevd.service
+Before=display-manager.service
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'modprobe -q uinput spi_geni_qcom nt36532e_thp || true; i=0; while [ ! -e /dev/nvt-thp-spi1.0 ] && [ "$i" -lt 60 ]; do sleep 0.25; i=$((i+1)); done'
+ExecStart=/usr/sbin/piano-touchd input --seconds 0
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

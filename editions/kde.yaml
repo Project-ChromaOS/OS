@@ -1,0 +1,30 @@
+name: kde
+description: ChromaOS 45 KDE Plasma 6 Wayland edition (default)
+inherits: base
+default_target: graphical.target
+packages:
+  - plasma-desktop
+  - kwin-wayland
+  - plasma-workspace-wayland
+  - sddm
+  - sddm-wayland-plasma
+  - konsole
+  - dolphin
+  - plasma-nm
+  - plasma-pa
+  - bluedevil
+  - powerdevil
+  - kscreen
+  - ark
+  - kate
+  - xdg-desktop-portal-kde
+  - xwaylandvideobridge
+  - xorg-x11-server-Xwayland
+  - qt6-qtvirtualkeyboard
+optional_packages:
+  - plasma-discover
+  - maliit-keyboard
+  - firefox
+  - spectrwm
+systemd_enable:
+  - sddm

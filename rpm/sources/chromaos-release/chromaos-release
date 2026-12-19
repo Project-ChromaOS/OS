@@ -1,0 +1,13 @@
+NAME="ChromaOS"
+VERSION="45 (Piano)"
+ID=fedora
+VERSION_ID=45
+VERSION_CODENAME="Piano"
+PLATFORM_ID="platform:f45"
+PRETTY_NAME="ChromaOS 45 (Fedora Linux Base)"
+ANSI_COLOR="0;36"
+HOME_URL="https://code002.xyz"
+SUPPORT_URL="https://github.com/Project-ChromaOS/chromaos-fedora/issues"
+BUG_REPORT_URL="https://github.com/Project-ChromaOS/chromaos-fedora/issues"
+VARIANT="ChromaOS Desktop"
+VARIANT_ID=chromaos

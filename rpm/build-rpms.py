@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Build ChromaOS Fedora 45 aarch64 RPM packages and generate DNF metadata."""
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tarfile
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from common import (
+    chroot_exec,
+    chroot_mounts,
+    configure_fedora_mirror_repos,
+    download_container_base,
+    extract_oci_rootfs,
+    host_builder_arch,
+    load_board,
+    run,
+)
+
+
+def ensure_rpmbuilder_rootfs(work_dir: pathlib.Path, release: str) -> pathlib.Path:
+    arch = host_builder_arch()
+    builder = work_dir / f"rpmbuilder-f{release}-{arch}"
+    marker = builder / ".chromaos-rpmbuilder-ready"
+    if marker.is_file():
+        return builder
+
+    oci = download_container_base(work_dir / "downloads", release=release, arch=arch)
+    extract_oci_rootfs(oci, builder)
+    configure_fedora_mirror_repos(builder)
+    with chroot_mounts(builder, with_qemu=(arch == "aarch64")):
+        chroot_exec(
+            builder,
+            [
+                "dnf5",
+                "install",
+                "-y",
+                "--setopt=install_weak_deps=False",
+                "rpm-build",
+                "createrepo_c",
+                "systemd-rpm-macros",
+                "tar",
+                "zstd",
+                "sed",
+            ],
+        )
+        chroot_exec(builder, ["dnf5", "clean", "all"])
+    marker.write_text("ok\n", encoding="utf-8")
+    return builder
+
+
+def stage_firmware_tarball(board: dict, out_tar: pathlib.Path) -> None:
+    fw_repo = (REPO_ROOT.parent / "firmware").resolve()
+    stage_script = fw_repo / "tools" / "stage-firmware.py"
+    sets = board.get("firmware", {}).get("sets") or []
+    if not stage_script.is_file():
+        raise FileNotFoundError(f"stage-firmware.py not found at {stage_script}")
+
+    tmp_stage = out_tar.parent / "fw-stage-tmp"
+    if tmp_stage.exists():
+        shutil.rmtree(tmp_stage)
+    tmp_stage.mkdir(parents=True, exist_ok=True)
+    try:
+        run(["python3", str(stage_script), "--sets", *sets, "--out", str(tmp_stage)])
+        with tarfile.open(out_tar, "w:gz") as tf:
+            for item in sorted(tmp_stage.iterdir()):
+                tf.add(item, arcname=item.name)
+    finally:
+        shutil.rmtree(tmp_stage, ignore_errors=True)
+
+
+def stage_ucm_tarball(device_dir: pathlib.Path, out_tar: pathlib.Path) -> None:
+    alsa_dir = device_dir / "rootfs-overlay" / "usr" / "share" / "alsa"
+    if not alsa_dir.is_dir():
+        raise FileNotFoundError(f"ALSA UCM directory missing: {alsa_dir}")
+    # Use tar -chzf so cross-directory UCM2 symlinks dereference cleanly
+    run(["tar", "-C", str(alsa_dir), "-chzf", str(out_tar), "."])
+
+
+def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> pathlib.Path:
+    board = load_board(board_name)
+    release = str(board["distro"]["fedora_release"])
+    repo_out = work_dir / "repo" / board_name
+    if clean and repo_out.exists():
+        shutil.rmtree(repo_out)
+    repo_out.mkdir(parents=True, exist_ok=True)
+
+    builder = ensure_rpmbuilder_rootfs(work_dir, release)
+    rpmbuild_top = builder / "root" / "rpmbuild"
+    for sub in ("BUILD", "RPMS", "SOURCES", "SPECS", "SRPMS"):
+        d = rpmbuild_top / sub
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True, exist_ok=True)
+
+    sources_dir = rpmbuild_top / "SOURCES"
+    specs_dir = rpmbuild_top / "SPECS"
+
+    # Copy static spec sources
+    for src_group in ("chromaos-release", "desktop-config", "device-xiaomi-piano"):
+        gdir = REPO_ROOT / "rpm" / "sources" / src_group
+        if gdir.is_dir():
+            for f in gdir.iterdir():
+                if f.is_file():
+                    shutil.copy2(f, sources_dir / f.name)
+
+    # Copy specs
+    for spec in (REPO_ROOT / "rpm" / "specs").glob("*.spec"):
+        shutil.copy2(spec, specs_dir / spec.name)
+
+    # Kernel assets
+    k = board["kernel"]
+    kver = k["version"]
+    rpm_kver = kver.split("-piano")[0].replace("-", "~")
+    dtb_rel = pathlib.Path(k["dtb"]).name
+    shutil.copy2((REPO_ROOT / k["image"]).resolve(), sources_dir / "Image")
+    shutil.copy2((REPO_ROOT / k["dtb"]).resolve(), sources_dir / "board.dtb")
+    shutil.copy2((REPO_ROOT / k["modules_tar"]).resolve(), sources_dir / "modules.tar.zst")
+
+    # Firmware tarball
+    fwver = datetime.datetime.utcnow().strftime("%Y%m%d")
+    stage_firmware_tarball(board, sources_dir / "firmware-stage.tar.gz")
+
+    # Board assets (touchd, i2c-diag, zikway-xbox-remap, ALSA UCM2)
+    dev_dir = (REPO_ROOT / board["device_assets"]["source_dir"]).resolve()
+    shutil.copy2(dev_dir / "rootfs-overlay/usr/sbin/piano-touchd", sources_dir / "piano-touchd")
+    shutil.copy2(dev_dir / "rootfs-overlay/usr/sbin/i2c-diag", sources_dir / "i2c-diag")
+    shutil.copy2(dev_dir / "state-overlay/dev_image/bin/zikway-xbox-remap", sources_dir / "zikway-xbox-remap")
+    stage_ucm_tarball(dev_dir, sources_dir / "ucm-stage.tar.gz")
+
+    # Patch TU_DEBUG if customized in board YAML
+    tu_dbg = board.get("desktop", {}).get("turnip_tu_debug", "noubwc")
+    (sources_dir / "50-chromaos-adreno.conf").write_text(f"TU_DEBUG={tu_dbg}\n", encoding="utf-8")
+
+    spec_jobs = [
+        ("chromaos-release.spec", []),
+        ("chromaos-desktop-config.spec", []),
+        (
+            "kernel-chromaos.spec",
+            [
+                "--define", f"kver {kver}",
+                "--define", f"rpmver {rpm_kver}",
+                "--define", f"dtb_rel qcom/{dtb_rel}",
+            ],
+        ),
+        (
+            "chromaos-firmware.spec",
+            [
+                "--define", f"board {board_name}",
+                "--define", f"fwver {fwver}",
+            ],
+        ),
+        (f"{board['device_assets']['rpm_name']}.spec", []),
+    ]
+
+    with chroot_mounts(builder, with_qemu=(host_builder_arch() == "aarch64")):
+        for spec_name, extra_defs in spec_jobs:
+            cmd = [
+                "rpmbuild",
+                "-bb",
+                "--target=aarch64",
+                "--define", "_topdir /root/rpmbuild",
+                *extra_defs,
+                f"/root/rpmbuild/SPECS/{spec_name}",
+            ]
+            chroot_exec(builder, cmd)
+
+        # Gather RPMs and build DNF repo metadata inside Fedora 45 chroot
+        out_in_chroot = builder / "tmp" / "repo-out"
+        if out_in_chroot.exists():
+            shutil.rmtree(out_in_chroot)
+        out_in_chroot.mkdir(parents=True, exist_ok=True)
+        for rpm_file in (rpmbuild_top / "RPMS").rglob("*.rpm"):
+            shutil.copy2(rpm_file, out_in_chroot / rpm_file.name)
+        chroot_exec(builder, ["createrepo_c", "/tmp/repo-out"])
+
+        for f in repo_out.iterdir():
+            if f.is_dir():
+                shutil.rmtree(f)
+            else:
+                f.unlink()
+        for item in out_in_chroot.iterdir():
+            if item.is_dir():
+                shutil.copytree(item, repo_out / item.name)
+            else:
+                shutil.copy2(item, repo_out / item.name)
+
+    built = sorted(p.name for p in repo_out.glob("*.rpm"))
+    print(f"Built {len(built)} RPMs in {repo_out}:")
+    for name in built:
+        print(f"  - {name}")
+    return repo_out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--board", required=True)
+    ap.add_argument("--work", default=str(REPO_ROOT / "work"))
+    ap.add_argument("--clean", action="store_true")
+    args = ap.parse_args()
+    build_all_rpms(args.board, pathlib.Path(args.work), args.clean)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,19 @@
+name: gnome
+description: ChromaOS 45 GNOME Wayland edition
+inherits: base
+default_target: graphical.target
+packages:
+  - gnome-shell
+  - gnome-session-wayland-session
+  - gdm
+  - mutter
+  - gnome-control-center
+  - gnome-terminal
+  - nautilus
+  - xdg-desktop-portal-gnome
+  - xorg-x11-server-Xwayland
+optional_packages:
+  - gnome-software
+  - firefox
+systemd_enable:
+  - gdm

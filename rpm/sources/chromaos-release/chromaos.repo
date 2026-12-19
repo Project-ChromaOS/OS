@@ -1,0 +1,6 @@
+[chromaos]
+name=Project ChromaOS $releasever - $basearch
+baseurl=https://code002.xyz/rpm/$basearch/
+enabled=0
+gpgcheck=0
+metadata_expire=6h

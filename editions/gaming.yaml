@@ -1,0 +1,10 @@
+name: gaming
+description: Optional gaming & Android container add-on packages on top of KDE/GNOME
+optional_packages:
+  - vulkan-tools
+  - gamemode
+  - mangohud
+  - gamescope
+  - waydroid
+  - fex-emu
+  - steam-devices

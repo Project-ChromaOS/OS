@@ -1,0 +1,10 @@
+[Unit]
+Description=Distribute heavy hardware IRQs across CPUs 1-7
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/chromaos/piano-irq-affinity
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,35 @@
+name: ChromaOS Fedora 45 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu python3-yaml cpio
+
+      - name: Syntax check shell & python
+        run: |
+          bash -n build.sh initramfs/build_initrd.sh
+          for f in rpm/sources/device-xiaomi-piano/piano-*; do
+            [ -f "$f" ] && case "$f" in *.service) ;; *) sh -n "$f" ;; esac
+          done
+          python3 -m py_compile tools/*.py rpm/*.py tests/*.py
+
+      - name: Validate board & edition configs
+        run: |
+          python3 tools/validate-board.py --board xiaomi-piano --desktop kde --profile gaming
+          python3 tools/validate-board.py --board xiaomi-piano --desktop gnome
+
+      - name: Build static ARM64 initramfs & run unit tests
+        run: |
+          python3 -m unittest discover -s tests -v

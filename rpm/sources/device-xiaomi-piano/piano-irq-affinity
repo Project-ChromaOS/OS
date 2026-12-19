@@ -1,0 +1,14 @@
+#!/bin/sh
+set -u
+sleep 5
+cpu=1
+awk '/ufshcd|DP_EXT_IRQ|ce[0-9]|mhi|msm|dsi_isr|gpu-irq|spi1\.0|gpi-dma|88c000\.i2c|a94000\.i2c|xhci|glink-smem/ {
+  gsub(":", "", $1);
+  if ($1 ~ /^[0-9]+$/) print $1
+}' /proc/interrupts | while read -r irq; do
+  f="/proc/irq/$irq/smp_affinity_list"
+  if [ -w "$f" ]; then
+    echo "$cpu" > "$f" 2>/dev/null || true
+    cpu=$(( (cpu % 7) + 1 ))
+  fi
+done
