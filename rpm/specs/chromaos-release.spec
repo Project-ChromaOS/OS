@@ -11,6 +11,9 @@ BuildArch:      noarch
 Source0:        chromaos-release
 Source1:        80-chromaos.preset
 Source2:        chromaos.repo
+Source3:        chromaos-logo.png
+Source4:        chromaos-ascii.txt
+Source5:        fastfetch.jsonc
 
 Requires:       fedora-release >= 45
 Requires:       systemd
@@ -26,6 +29,10 @@ mkdir -p %{buildroot}%{_sysconfdir}
 ln -sf ../usr/lib/chromaos-release %{buildroot}%{_sysconfdir}/chromaos-release
 install -Dpm 0644 %{SOURCE1} %{buildroot}%{_prefix}/lib/systemd/system-preset/80-chromaos.preset
 install -Dpm 0644 %{SOURCE2} %{buildroot}%{_sysconfdir}/yum.repos.d/chromaos.repo
+install -Dpm 0644 %{SOURCE3} %{buildroot}%{_datadir}/pixmaps/chromaos-logo.png
+install -Dpm 0644 %{SOURCE3} %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/chromaos-logo.png
+install -Dpm 0644 %{SOURCE4} %{buildroot}%{_datadir}/chromaos/chromaos-ascii.txt
+install -Dpm 0644 %{SOURCE5} %{buildroot}%{_sysconfdir}/fastfetch/config.jsonc
 mkdir -p %{buildroot}%{_sysconfdir}/issue.d
 cat > %{buildroot}%{_sysconfdir}/issue.d/10-chromaos.issue <<'EOF'
 ChromaOS 45 (\n \l)
@@ -35,10 +42,18 @@ EOF
 %posttrans
 if [ -f /usr/lib/os-release ]; then
   sed -i -e 's/^NAME=.*/NAME="ChromaOS"/' \
+         -e 's/^VERSION=.*/VERSION="45 (Desktop)"/' \
          -e 's/^PRETTY_NAME=.*/PRETTY_NAME="ChromaOS 45 (Fedora Linux Base)"/' \
+         -e 's/^LOGO=.*/LOGO=chromaos-logo/' \
+         -e 's/^VARIANT=.*/VARIANT="ARM64 Desktop"/' \
+         -e 's/^VARIANT_ID=.*/VARIANT_ID=chromaos/' \
          -e 's|^HOME_URL=.*|HOME_URL="https://code002.xyz"|' /usr/lib/os-release || true
-  grep -q '^VARIANT=' /usr/lib/os-release || echo 'VARIANT="ChromaOS Desktop"' >> /usr/lib/os-release
+  grep -q '^LOGO=' /usr/lib/os-release || echo 'LOGO=chromaos-logo' >> /usr/lib/os-release
+  grep -q '^VARIANT=' /usr/lib/os-release || echo 'VARIANT="ARM64 Desktop"' >> /usr/lib/os-release
   grep -q '^VARIANT_ID=' /usr/lib/os-release || echo 'VARIANT_ID=chromaos' >> /usr/lib/os-release
+fi
+if [ -f /etc/xdg/kcm-about-distrorc ]; then
+  sed -i -e 's|^LogoPath=.*|LogoPath=/usr/share/pixmaps/chromaos-logo.png|' /etc/xdg/kcm-about-distrorc || true
 fi
 
 %files
@@ -47,3 +62,7 @@ fi
 %{_sysconfdir}/issue.d/10-chromaos.issue
 %{_prefix}/lib/systemd/system-preset/80-chromaos.preset
 %config(noreplace) %{_sysconfdir}/yum.repos.d/chromaos.repo
+%{_datadir}/pixmaps/chromaos-logo.png
+%{_datadir}/icons/hicolor/512x512/apps/chromaos-logo.png
+%{_datadir}/chromaos/chromaos-ascii.txt
+%config(noreplace) %{_sysconfdir}/fastfetch/config.jsonc

@@ -28,6 +28,7 @@ packages:
   - shadow-utils
   - openssh-server
   - curl
+  - fastfetch
   - ca-certificates
   - polkit
   - udisks2
