@@ -23,6 +23,7 @@ def load_mod(name: str, path: pathlib.Path):
 common = load_mod("common", REPO_ROOT / "tools" / "common.py")
 validate_board = load_mod("validate_board", REPO_ROOT / "tools" / "validate-board.py")
 pack_image = load_mod("pack_image", REPO_ROOT / "tools" / "pack-image.py")
+build_rpms = load_mod("build_rpms", REPO_ROOT / "rpm" / "build-rpms.py")
 
 
 class TestFedoraBuilder(unittest.TestCase):
@@ -70,12 +71,33 @@ class TestFedoraBuilder(unittest.TestCase):
                 "chromaos-libssc.spec",
                 "chromaos-hexagonrpc.spec",
                 "chromaos-iio-sensor-proxy.spec",
+                "chromaos-mesa.spec",
                 "chromaos-firstboot.spec",
                 "kernel-chromaos.spec",
                 "chromaos-firmware.spec",
                 "chromaos-device-xiaomi-piano.spec",
             }.issubset(specs)
         )
+
+    def test_chromavk_mesa_assets(self) -> None:
+        patch = REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "0001-chromavk-27.0.patch"
+        spec = REPO_ROOT / "rpm" / "specs" / "chromaos-mesa.spec"
+        self.assertTrue(patch.is_file())
+        self.assertTrue(spec.is_file())
+        patch_bytes = patch.read_bytes()
+        self.assertNotIn(b"\r\n", patch_bytes)
+        self.assertIn(b"vulkan_chromavk", patch_bytes)
+        spec_txt = spec.read_text(encoding="utf-8")
+        self.assertIn("27.0.0", spec_txt)
+        for pkg in build_rpms.MESA_RUNTIME_PACKAGES:
+            self.assertIn(f"%package -n {pkg}", spec_txt)
+        self.assertEqual(len(build_rpms._mesa_build_key()), 16)
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = pathlib.Path(tmp)
+            self.assertEqual(build_rpms._has_complete_mesa_rpms(tdir), [])
+            for pkg in build_rpms.MESA_RUNTIME_PACKAGES:
+                (tdir / f"{pkg}-27.0.0-10.chromaos.fc45.aarch64.rpm").write_text("", encoding="utf-8")
+            self.assertEqual(len(build_rpms._has_complete_mesa_rpms(tdir)), len(build_rpms.MESA_RUNTIME_PACKAGES))
 
     def test_initramfs_compile_if_cross_gcc_available(self) -> None:
         if not shutil.which("aarch64-linux-gnu-gcc"):

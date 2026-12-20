@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -11,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import urllib.request
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -143,6 +145,122 @@ def stage_vaapi_tarball(out_tar: pathlib.Path) -> None:
     if not va_dir.is_dir():
         raise FileNotFoundError(f"VA-API source directory missing: {va_dir}")
     run(["tar", "-C", str(va_dir), "-czf", str(out_tar), "."])
+
+
+MESA_COMMIT = "2cb8e8d37358242a068e7449ced9058890141538"
+MESA_TARBALL_NAME = f"mesa-{MESA_COMMIT}.tar.bz2"
+MESA_UPSTREAM_URLS = [
+    f"https://gitlab.freedesktop.org/mesa/mesa/-/archive/{MESA_COMMIT}/{MESA_TARBALL_NAME}",
+]
+MESA_RUNTIME_PACKAGES = (
+    "mesa-filesystem",
+    "mesa-libgbm",
+    "mesa-libEGL",
+    "mesa-libGL",
+    "mesa-dri-drivers",
+    "mesa-vulkan-drivers",
+)
+MESA_BUILD_DEPS = [
+    "bison",
+    "bzip2",
+    "elfutils-libelf-devel",
+    "expat-devel",
+    "flex",
+    "gcc-c++",
+    "glslang",
+    "libdisplay-info-devel",
+    "libglvnd-core-devel",
+    "libglvnd-devel",
+    "libunwind-devel",
+    "libX11-devel",
+    "libXext-devel",
+    "libXfixes-devel",
+    "libXrandr-devel",
+    "libxcb-devel",
+    "libxshmfence-devel",
+    "libXxf86vm-devel",
+    "libzstd-devel",
+    "llvm-devel",
+    "lm_sensors-devel",
+    "ncurses-devel",
+    "patch",
+    "python3-mako",
+    "python3-packaging",
+    "python3-pyyaml",
+    "spirv-tools-devel",
+    "vulkan-headers",
+    "wayland-devel",
+    "wayland-protocols-devel",
+    "xcb-util-keysyms-devel",
+    "xorg-x11-proto-devel",
+    "zlib-ng-compat-devel",
+]
+
+
+def _mesa_build_key() -> str:
+    h = hashlib.sha256()
+    for p in (
+        REPO_ROOT / "rpm" / "specs" / "chromaos-mesa.spec",
+        REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "0001-chromavk-27.0.patch",
+    ):
+        h.update(p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def _has_complete_mesa_rpms(rpm_dir: pathlib.Path) -> list[pathlib.Path]:
+    rpms = sorted(rpm_dir.glob("mesa-*.rpm"))
+    names = {p.name for p in rpms}
+    if all(any(n.startswith(f"{pkg}-") for n in names) for pkg in MESA_RUNTIME_PACKAGES):
+        return rpms
+    return []
+
+
+def download_mesa_source(cache_dir: pathlib.Path) -> pathlib.Path:
+    override = os.environ.get("CHROMAOS_MESA_TARBALL")
+    if override:
+        p = pathlib.Path(override).expanduser().resolve()
+        if not p.is_file():
+            raise FileNotFoundError(f"CHROMAOS_MESA_TARBALL does not exist: {p}")
+        return p
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_dir / MESA_TARBALL_NAME
+    if target.is_file() and target.stat().st_size > 20_000_000:
+        return target
+
+    last_err: Exception | None = None
+    for url in MESA_UPSTREAM_URLS:
+        tmp = target.with_suffix(".part")
+        try:
+            print(f"Downloading {url} -> {target}", flush=True)
+            urllib.request.urlretrieve(url, tmp)
+            if tmp.stat().st_size < 20_000_000:
+                raise RuntimeError(f"Downloaded Mesa tarball unexpectedly small: {tmp.stat().st_size} bytes")
+            tmp.replace(target)
+            return target
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            tmp.unlink(missing_ok=True)
+    raise RuntimeError(f"Failed to download Mesa source tarball: {last_err}")
+
+
+def ensure_mesa_cc_deps(cc_builder: pathlib.Path, *, use_qemu: bool) -> None:
+    marker = cc_builder / ".chromaos-cc-mesa-v1-ready"
+    if marker.is_file():
+        return
+    with chroot_mounts(cc_builder, with_qemu=use_qemu):
+        chroot_exec(
+            cc_builder,
+            [
+                "dnf5",
+                "install",
+                "-y",
+                "--setopt=install_weak_deps=False",
+                *MESA_BUILD_DEPS,
+            ],
+        )
+        chroot_exec(cc_builder, ["dnf5", "clean", "all"])
+    marker.write_text("ok\n", encoding="utf-8")
 
 
 def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> pathlib.Path:
@@ -303,6 +421,49 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
                 "/root/rpmbuild/SPECS/chromaos-iio-sensor-proxy.spec",
             ],
         )
+
+    cc_rpms_arch = cc_top / "RPMS" / "aarch64"
+    cc_rpms_arch.mkdir(parents=True, exist_ok=True)
+    prebuilt_env = os.environ.get("CHROMAOS_PREBUILT_MESA_RPMS")
+    mesa_cache_dir = work_dir / "cache" / f"mesa-{_mesa_build_key()}"
+    cached_mesa_rpms: list[pathlib.Path] = []
+    if prebuilt_env:
+        cached_mesa_rpms = _has_complete_mesa_rpms(pathlib.Path(prebuilt_env).expanduser().resolve())
+        if not cached_mesa_rpms:
+            raise FileNotFoundError(f"CHROMAOS_PREBUILT_MESA_RPMS missing Mesa RPMs: {prebuilt_env}")
+    elif not clean and mesa_cache_dir.is_dir():
+        cached_mesa_rpms = _has_complete_mesa_rpms(mesa_cache_dir)
+
+    if cached_mesa_rpms:
+        print(f"Using cached Mesa RPMs ({len(cached_mesa_rpms)} packages)", flush=True)
+        for rpm_file in cached_mesa_rpms:
+            shutil.copy2(rpm_file, cc_rpms_arch / rpm_file.name)
+    else:
+        ensure_mesa_cc_deps(cc_builder, use_qemu=use_qemu)
+        mesa_tar = download_mesa_source(work_dir / "downloads")
+        shutil.copy2(mesa_tar, cc_top / "SOURCES" / MESA_TARBALL_NAME)
+        shutil.copy2(
+            REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "0001-chromavk-27.0.patch",
+            cc_top / "SOURCES" / "0001-chromavk-27.0.patch",
+        )
+        shutil.copy2(specs_dir / "chromaos-mesa.spec", cc_top / "SPECS" / "chromaos-mesa.spec")
+        with chroot_mounts(cc_builder, with_qemu=use_qemu):
+            chroot_exec(
+                cc_builder,
+                [
+                    "rpmbuild",
+                    "-bb",
+                    "--target=aarch64",
+                    "--define", "_topdir /root/rpmbuild",
+                    *tar_def,
+                    "/root/rpmbuild/SPECS/chromaos-mesa.spec",
+                ],
+            )
+        built_mesa = _has_complete_mesa_rpms(cc_rpms_arch)
+        if built_mesa:
+            mesa_cache_dir.mkdir(parents=True, exist_ok=True)
+            for rpm_file in built_mesa:
+                shutil.copy2(rpm_file, mesa_cache_dir / rpm_file.name)
 
     with chroot_mounts(builder, with_qemu=False):
         # Gather RPMs and build DNF repo metadata inside Fedora 45 chroot
