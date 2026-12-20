@@ -18,7 +18,19 @@ packages:
   - kscreen
   - ark
   - kate
+  - kcalc
+  - filelight
+  - okular
+  - dragon
+  - gst-thumbnailers
+  - plasma-systemmonitor
   - kinfocenter
+  - fcitx5
+  - fcitx5-chinese-addons
+  - fcitx5-configtool
+  - fcitx5-qt
+  - fcitx5-gtk
+  - fcitx5-autostart
   - kdeplasma-addons
   - kde-gtk-config
   - spectacle
@@ -49,9 +61,10 @@ packages:
   - gstreamer1-plugin-openh264
   - ffmpeg-free
 optional_packages:
-  - okular
   - maliit-keyboard
   - firefox
+  - firefox-langpacks
+  - chromium
   - spectrwm
 systemd_enable:
   - sddm

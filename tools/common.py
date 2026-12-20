@@ -241,3 +241,15 @@ def configure_fedora_mirror_repos(rootfs: pathlib.Path) -> None:
             else:
                 lines.append(line)
         repo_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    override_dir = rootfs / "etc" / "dnf" / "repos.override.d"
+    override_dir.mkdir(parents=True, exist_ok=True)
+    (override_dir / "99-chromaos-mirror.repo").write_text(
+        "[fedora]\n"
+        "metalink=\n"
+        f"baseurl={mirror}/releases/$releasever/Everything/$basearch/os/\n\n"
+        "[updates]\n"
+        "metalink=\n"
+        f"baseurl={mirror}/updates/$releasever/Everything/$basearch/\n",
+        encoding="utf-8",
+    )

@@ -1,0 +1,83 @@
+#!/bin/sh
+set -u
+
+PROFILE="${1:-balanced}"
+
+case "$PROFILE" in
+  powersave|power-saver)
+    P0_MAX=1785600
+    P6_MAX=2246400
+    GPU_MAX=525000000
+    RATE_US=1000
+    TRIP2=90000
+    ;;
+  performance|throughput-performance)
+    P0_MAX=3532800
+    P6_MAX=4089600
+    GPU_MAX=1100000000
+    RATE_US=250
+    TRIP2=100000
+    ;;
+  balanced|balanced-battery|*)
+    P0_MAX=2400000
+    P6_MAX=2841600
+    GPU_MAX=734000000
+    RATE_US=500
+    TRIP2=98000
+    ;;
+esac
+
+pick_freq() {
+  avail_file="$1"
+  target="$2"
+  if [ ! -r "$avail_file" ]; then
+    echo "$target"
+    return
+  fi
+  awk -v t="$target" '
+    {
+      best = ""
+      minf = ""
+      for (i = 1; i <= NF; i++) {
+        v = $i + 0
+        if (minf == "" || v < minf) minf = v
+        if (v <= t && (best == "" || v > best)) best = v
+      }
+      print (best != "" ? best : minf)
+    }
+  ' "$avail_file" 2>/dev/null || echo "$target"
+}
+
+apply_policy_max() {
+  pol="$1"
+  target="$2"
+  rate_us="$3"
+  [ -w "$pol/scaling_max_freq" ] || return 0
+  val=$(pick_freq "$pol/scaling_available_frequencies" "$target")
+  min_val=$(cat "$pol/cpuinfo_min_freq" 2>/dev/null || echo 0)
+  if [ -n "$min_val" ] && [ "$val" -lt "$min_val" ] 2>/dev/null; then
+    val="$min_val"
+  fi
+  echo "$val" > "$pol/scaling_max_freq" 2>/dev/null || true
+  [ -w "$pol/schedutil/rate_limit_us" ] && echo "$rate_us" > "$pol/schedutil/rate_limit_us" 2>/dev/null || true
+}
+
+apply_policy_max /sys/devices/system/cpu/cpufreq/policy0 "$P0_MAX" "$RATE_US"
+apply_policy_max /sys/devices/system/cpu/cpufreq/policy6 "$P6_MAX" "$RATE_US"
+
+GPU_DEV="/sys/class/devfreq/3d00000.gpu"
+if [ -w "$GPU_DEV/max_freq" ]; then
+  gval=$(pick_freq "$GPU_DEV/available_frequencies" "$GPU_MAX")
+  echo "$gval" > "$GPU_DEV/max_freq" 2>/dev/null || true
+fi
+
+for z in /sys/class/thermal/thermal_zone*; do
+  t=$(cat "$z/type" 2>/dev/null || true)
+  case "$t" in
+    cpu-*)
+      [ -w "$z/trip_point_2_temp" ] && echo "$TRIP2" > "$z/trip_point_2_temp" 2>/dev/null || true
+      ;;
+  esac
+done
+
+exit 0

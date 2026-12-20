@@ -2,11 +2,12 @@
 
 Name:           chromaos-desktop-config
 Version:        45
-Release:        7%{?dist}
+Release:        8%{?dist}
 Summary:        Tablet Wayland, Adreno Turnip, zram, and Wi-Fi defaults for ChromaOS
 License:        MIT
 URL:            https://code002.xyz
 BuildArch:      noarch
+Requires:       systemd
 
 Source0:        10-chromaos-wayland.conf
 Source1:        10-chromaos-wifi.conf
@@ -23,6 +24,14 @@ Source11:       ksplashrc
 Source12:       99-chromaos-vaapi.js
 Source13:       60-chromaos-browser.conf
 Source14:       flatpak-global.override
+Source15:       kwinrc
+Source16:       plasmakeyboardrc
+Source17:       powerdevilrc
+Source18:       chromium-chromaos.json
+Source19:       chromaos-binderfs-guard
+Source20:       chromaos-mirror
+Source21:       chromaos-setup-flathub
+Source22:       chromaos-flatpak-flathub.service
 
 %description
 Desktop ergonomics and hardware tuning defaults for ChromaOS on high-DPI
@@ -46,6 +55,28 @@ install -Dpm 0644 %{SOURCE11} %{buildroot}%{_sysconfdir}/xdg/ksplashrc
 install -Dpm 0644 %{SOURCE12} %{buildroot}%{_sysconfdir}/firefox/pref/99-chromaos-vaapi.js
 install -Dpm 0644 %{SOURCE13} %{buildroot}%{_sysconfdir}/environment.d/60-chromaos-browser.conf
 install -Dpm 0644 %{SOURCE14} %{buildroot}%{_sharedstatedir}/flatpak/overrides/global
+install -Dpm 0644 %{SOURCE15} %{buildroot}%{_sysconfdir}/xdg/kwinrc
+install -Dpm 0644 %{SOURCE16} %{buildroot}%{_sysconfdir}/xdg/plasmakeyboardrc
+install -Dpm 0644 %{SOURCE17} %{buildroot}%{_sysconfdir}/xdg/powerdevilrc
+install -Dpm 0644 %{SOURCE18} %{buildroot}%{_sysconfdir}/chromium/policies/managed/chromaos-defaults.json
+install -Dpm 0755 %{SOURCE19} %{buildroot}%{_prefix}/lib/systemd/system-generators/chromaos-binderfs-guard
+install -Dpm 0755 %{SOURCE20} %{buildroot}%{_bindir}/chromaos-mirror
+install -Dpm 0755 %{SOURCE21} %{buildroot}%{_libexecdir}/chromaos/chromaos-setup-flathub
+install -Dpm 0644 %{SOURCE22} %{buildroot}%{_unitdir}/chromaos-flatpak-flathub.service
+
+%post
+%systemd_post chromaos-flatpak-flathub.service
+if [ -f %{_sysconfdir}/bluetooth/main.conf ]; then
+  sed -i -E 's/^#?[[:space:]]*AutoEnable[[:space:]]*=.*/AutoEnable=true/' %{_sysconfdir}/bluetooth/main.conf >/dev/null 2>&1 || true
+fi
+
+%preun
+%systemd_preun chromaos-flatpak-flathub.service
+
+%triggerin -- bluez
+if [ -f %{_sysconfdir}/bluetooth/main.conf ]; then
+  sed -i -E 's/^#?[[:space:]]*AutoEnable[[:space:]]*=.*/AutoEnable=true/' %{_sysconfdir}/bluetooth/main.conf >/dev/null 2>&1 || true
+fi
 
 %files
 %config(noreplace) %{_sysconfdir}/sddm.conf.d/10-chromaos-wayland.conf
@@ -62,6 +93,14 @@ install -Dpm 0644 %{SOURCE14} %{buildroot}%{_sharedstatedir}/flatpak/overrides/g
 %config(noreplace) %{_sysconfdir}/xdg/ksplashrc
 %config(noreplace) %{_sysconfdir}/firefox/pref/99-chromaos-vaapi.js
 %config(noreplace) %{_sysconfdir}/environment.d/60-chromaos-browser.conf
+%config(noreplace) %{_sysconfdir}/xdg/kwinrc
+%config(noreplace) %{_sysconfdir}/xdg/plasmakeyboardrc
+%config(noreplace) %{_sysconfdir}/xdg/powerdevilrc
+%config(noreplace) %{_sysconfdir}/chromium/policies/managed/chromaos-defaults.json
+%{_prefix}/lib/systemd/system-generators/chromaos-binderfs-guard
+%{_bindir}/chromaos-mirror
+%{_libexecdir}/chromaos/chromaos-setup-flathub
+%{_unitdir}/chromaos-flatpak-flathub.service
 %dir %{_sharedstatedir}/flatpak
 %dir %{_sharedstatedir}/flatpak/overrides
 %config(noreplace) %{_sharedstatedir}/flatpak/overrides/global

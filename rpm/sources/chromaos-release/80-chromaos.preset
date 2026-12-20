@@ -15,4 +15,5 @@ enable tuned.service
 enable tuned-ppd.service
 enable sddm.service
 enable gdm.service
+enable chromaos-flatpak-flathub.service
 disable NetworkManager-wait-online.service

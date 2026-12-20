@@ -59,6 +59,9 @@ def bootstrap_rootfs(
     release = str(board["distro"]["fedora_release"])
     hostname = board["distro"].get("hostname", f"chromaos-{board['codename']}")
     username = board["distro"].get("default_user", "chroma")
+    locale = board["distro"].get("locale", "zh_CN.UTF-8")
+    timezone = board["distro"].get("timezone", "Asia/Shanghai")
+    mirror_preset = board["distro"].get("mirror_preset", "")
 
     rootfs = work_dir / f"rootfs-{board_name}-{desktop}"
     if rootfs.exists():
@@ -171,6 +174,20 @@ def bootstrap_rootfs(
                 "LABEL=chromaos-root  /  ext4  defaults,noatime  0  1\n",
                 encoding="utf-8",
             )
+            if desktop != "oobe":
+                is_zh = locale.startswith("zh")
+                lang_list = "zh_CN:zh" if is_zh else "en_US:en"
+                lang_short = "zh_CN" if is_zh else "en_US"
+                (rootfs / "etc" / "locale.conf").write_text(
+                    f"LANG={locale}\nLANGUAGE={lang_list}\nLC_MESSAGES={locale}\n",
+                    encoding="utf-8",
+                )
+                zone_file = rootfs / "usr" / "share" / "zoneinfo" / timezone
+                if zone_file.is_file():
+                    localtime = rootfs / "etc" / "localtime"
+                    if localtime.is_symlink() or localtime.exists():
+                        localtime.unlink()
+                    localtime.symlink_to(f"../usr/share/zoneinfo/{timezone}")
 
             # Create default sudo user cleanly if absent
             user_cmd = (
@@ -181,17 +198,49 @@ def bootstrap_rootfs(
             )
             chroot_exec(rootfs, ["bash", "-c", user_cmd])
 
+            if desktop == "kde":
+                is_zh = locale.startswith("zh")
+                lang_short = "zh_CN" if is_zh else "en_US"
+                plasma_locale_txt = f"[Formats]\nLANG={locale}\n\n[Translations]\nLANGUAGE={lang_short}\n"
+                for cfg_parent in (
+                    rootfs / "etc" / "skel" / ".config",
+                    rootfs / "home" / username / ".config",
+                ):
+                    cfg_parent.mkdir(parents=True, exist_ok=True)
+                    (cfg_parent / "plasma-localerc").write_text(plasma_locale_txt, encoding="utf-8")
+                chroot_exec(rootfs, ["chown", "-R", f"{username}:{username}", f"/home/{username}/.config"])
+
             # Enable/disable systemd units & default target
             for unit in edition["systemd_enable"] + [
                 "piano-early-drm",
+                "piano-rtc-sync",
+                "piano-bt-addr",
                 "piano-wifi-mac",
                 "piano-adsp-sensors",
+                "piano-backlight-floor",
                 "piano-touchd",
                 "piano-irq-affinity",
                 "piano-perf-tune",
                 "zikway-xbox-remap",
+                "chromaos-flatpak-flathub",
             ]:
                 chroot_exec(rootfs, ["systemctl", "enable", f"{unit}.service"], check=False)
+
+            if (rootfs / "usr" / "bin" / "flatpak").is_file():
+                chroot_exec(
+                    rootfs,
+                    [
+                        "flatpak",
+                        "remote-add",
+                        "--system",
+                        "--if-not-exists",
+                        "flathub",
+                        "https://dl.flathub.org/repo/flathub.flatpakrepo",
+                    ],
+                    check=False,
+                )
+                if mirror_preset and os.environ.get("FEDORA_MIRROR", "default") != "" and (rootfs / "usr" / "bin" / "chromaos-mirror").is_file():
+                    chroot_exec(rootfs, ["chromaos-mirror", mirror_preset], check=False)
 
             for unit in edition["systemd_disable"]:
                 chroot_exec(rootfs, ["systemctl", "disable", f"{unit}.service"], check=False)

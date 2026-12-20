@@ -7,4 +7,8 @@ optional_packages:
   - gamescope
   - waydroid
   - fex-emu
+  - box64-sdoryon1
+  - lutris
+  - python3-certifi  # needed by lutris when install_weak_deps=False
+  # winetricks excluded: depends on wine-common (not packaged for aarch64 in Fedora 45)
   - steam-devices

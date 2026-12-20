@@ -1,0 +1,27 @@
+#!/bin/sh
+set -u
+
+MARKER="/var/lib/flatpak/.chromaos-flathub-initialized"
+OVERRIDE_FILE="/etc/dnf/repos.override.d/99-chromaos-mirror.repo"
+
+[ -f "$MARKER" ] && exit 0
+command -v flatpak >/dev/null 2>&1 || exit 0
+
+if flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
+  mkdir -p /var/lib/flatpak
+  touch "$MARKER" 2>/dev/null || true
+  exit 0
+fi
+
+# Best-effort non-blocking registration when online; will retry next boot if offline.
+if ! timeout 18 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1; then
+  exit 0
+fi
+
+if [ -r "$OVERRIDE_FILE" ] && grep -qE 'mirrors\.(tuna\.tsinghua|ustc)\.edu\.cn|mirror\.sjtu\.edu\.cn' "$OVERRIDE_FILE"; then
+  flatpak remote-modify --system --url=https://mirror.sjtu.edu.cn/flathub flathub >/dev/null 2>&1 || true
+fi
+
+mkdir -p /var/lib/flatpak
+touch "$MARKER" 2>/dev/null || true
+exit 0

@@ -50,6 +50,37 @@ class TestFedoraBuilder(unittest.TestCase):
         self.assertIn("python3-pyqt6", oobe["packages"])
         self.assertIn("chromaos-firstboot", oobe["systemd_enable"])
 
+    def test_ootb_desktop_and_piano_assets_present(self) -> None:
+        dc = REPO_ROOT / "rpm" / "sources" / "desktop-config"
+        for name in (
+            "kwinrc",
+            "plasmakeyboardrc",
+            "powerdevilrc",
+            "chromium-chromaos.json",
+            "chromaos-binderfs-guard",
+            "chromaos-mirror",
+            "chromaos-setup-flathub",
+            "chromaos-flatpak-flathub.service",
+        ):
+            p = dc / name
+            self.assertTrue(p.is_file(), f"Missing desktop-config source: {p}")
+            self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
+
+        piano = REPO_ROOT / "rpm" / "sources" / "device-xiaomi-piano"
+        for name in (
+            "piano-apply-power-profile",
+            "piano-apply-ppd",
+            "tuned-piano-powersave.conf",
+            "tuned-piano-powersave.sh",
+            "tuned-piano-balanced.conf",
+            "tuned-piano-balanced.sh",
+            "tuned-piano-performance.conf",
+            "tuned-piano-performance.sh",
+        ):
+            p = piano / name
+            self.assertTrue(p.is_file(), f"Missing piano source: {p}")
+            self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
+
     def test_bls_entry_loopback_and_raw(self) -> None:
         board = common.load_board("xiaomi-piano")
         loop_txt = pack_image.render_bls_entry(board, "kde", "loopback")

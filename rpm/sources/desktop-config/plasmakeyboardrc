@@ -1,0 +1,4 @@
+[General]
+enabledLocales=en_US,zh_CN
+panelFillScreenWidth=true
+vibrationEnabled=true

@@ -1,0 +1,13 @@
+[Unit]
+Description=Register Flathub Flatpak remote for ChromaOS Discover
+ConditionPathExists=!/var/lib/flatpak/.chromaos-flathub-initialized
+After=network.target
+Before=flatpak-system-helper.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/chromaos/chromaos-setup-flathub
+
+[Install]
+WantedBy=multi-user.target

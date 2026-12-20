@@ -10,6 +10,9 @@ distro:
   default_desktop: kde
   hostname: chromaos-piano
   default_user: chroma
+  locale: zh_CN.UTF-8
+  timezone: Asia/Shanghai
+  mirror_preset: tuna
 
 boot:
   uefi_repo: Project-ChromaOS/UEFI-ChromaOS

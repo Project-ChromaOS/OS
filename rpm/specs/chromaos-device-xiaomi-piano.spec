@@ -3,7 +3,7 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        8%{?dist}
+Release:        9%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
 License:        MIT
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
@@ -39,6 +39,14 @@ Source26:       piano-wifi-mac.service
 Source27:       piano-adsp-sensors
 Source28:       piano-adsp-sensors.service
 Source29:       81-chromaos-piano-sensors.rules
+Source30:       piano-apply-power-profile
+Source31:       piano-apply-ppd
+Source32:       tuned-piano-powersave.conf
+Source33:       tuned-piano-powersave.sh
+Source34:       tuned-piano-balanced.conf
+Source35:       tuned-piano-balanced.sh
+Source36:       tuned-piano-performance.conf
+Source37:       tuned-piano-performance.sh
 
 AutoReqProv:    no
 Requires:       systemd
@@ -67,7 +75,16 @@ install -Dpm 0755 %{SOURCE17} %{buildroot}%{_libexecdir}/chromaos/piano-bt-addr
 install -Dpm 0755 %{SOURCE23} %{buildroot}%{_libexecdir}/chromaos/piano-backlight-floor
 install -Dpm 0755 %{SOURCE25} %{buildroot}%{_libexecdir}/chromaos/piano-wifi-mac
 install -Dpm 0755 %{SOURCE27} %{buildroot}%{_libexecdir}/chromaos/piano-adsp-sensors
+install -Dpm 0755 %{SOURCE30} %{buildroot}%{_libexecdir}/chromaos/piano-apply-power-profile
+install -Dpm 0755 %{SOURCE31} %{buildroot}%{_libexecdir}/chromaos/piano-apply-ppd
 install -Dpm 0755 %{SOURCE20} %{buildroot}%{_prefix}/lib/systemd/system-sleep/chromaos-wifi-sleep
+
+install -Dpm 0644 %{SOURCE32} %{buildroot}%{_prefix}/lib/tuned/profiles/piano-powersave/tuned.conf
+install -Dpm 0755 %{SOURCE33} %{buildroot}%{_prefix}/lib/tuned/profiles/piano-powersave/script.sh
+install -Dpm 0644 %{SOURCE34} %{buildroot}%{_prefix}/lib/tuned/profiles/piano-balanced/tuned.conf
+install -Dpm 0755 %{SOURCE35} %{buildroot}%{_prefix}/lib/tuned/profiles/piano-balanced/script.sh
+install -Dpm 0644 %{SOURCE36} %{buildroot}%{_prefix}/lib/tuned/profiles/piano-performance/tuned.conf
+install -Dpm 0755 %{SOURCE37} %{buildroot}%{_prefix}/lib/tuned/profiles/piano-performance/script.sh
 
 install -Dpm 0644 %{SOURCE6}  %{buildroot}%{_unitdir}/piano-early-drm.service
 install -Dpm 0644 %{SOURCE7}  %{buildroot}%{_unitdir}/piano-touchd.service
@@ -94,6 +111,10 @@ tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
 %post
 %systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
 systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/dev/null 2>&1 || true
+%{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
+
+%triggerin -- tuned-ppd
+%{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
 
 %preun
 %systemd_preun piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
@@ -123,5 +144,8 @@ systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/de
 %{_udevrulesdir}/81-chromaos-piano-sensors.rules
 %{_sysctldir}/99-chromaos-netbuf.conf
 %{_datadir}/alsa/
+%{_prefix}/lib/tuned/profiles/piano-powersave/
+%{_prefix}/lib/tuned/profiles/piano-balanced/
+%{_prefix}/lib/tuned/profiles/piano-performance/
 %{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
 %{_datadir}/libcamera/ipa/simple/ov32d40.yaml

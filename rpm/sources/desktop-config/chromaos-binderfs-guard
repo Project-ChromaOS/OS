@@ -1,0 +1,21 @@
+#!/bin/sh
+# Skip dev-binderfs.mount and waydroid-container.service cleanly when the
+# running kernel does not expose binderfs, avoiding false degraded boot status.
+set -eu
+
+normal_dir="${1:-}"
+[ -n "$normal_dir" ] || exit 0
+
+if grep -qw 'binder' /proc/filesystems 2>/dev/null; then
+  exit 0
+fi
+
+for unit in dev-binderfs.mount waydroid-container.service; do
+  mkdir -p "${normal_dir}/${unit}.d"
+  cat > "${normal_dir}/${unit}.d/10-chromaos-no-binderfs.conf" << 'EOF'
+[Unit]
+ConditionPathExists=/dev/.chromaos-binderfs-available
+EOF
+done
+
+exit 0

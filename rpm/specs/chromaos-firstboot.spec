@@ -2,7 +2,7 @@
 
 Name:           chromaos-firstboot
 Version:        1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        ChromaOS touchscreen Wayland out-of-box setup wizard and DE installer
 License:        MIT
 URL:            https://github.com/Project-ChromaOS/OS

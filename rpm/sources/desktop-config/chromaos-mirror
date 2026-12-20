@@ -1,0 +1,98 @@
+#!/bin/sh
+set -eu
+
+OVERRIDE_FILE="/etc/dnf/repos.override.d/99-chromaos-mirror.repo"
+
+usage() {
+  cat <<'EOF'
+Usage: chromaos-mirror <tuna|ustc|sjtu|official|status> [--no-flathub]
+
+Switch DNF5 Fedora repositories (persistent across fedora-repos upgrades) and
+system Flathub Flatpak mirror for ChromaOS.
+EOF
+}
+
+if [ $# -lt 1 ]; then
+  usage
+  exit 1
+fi
+
+MODE="$1"
+shift
+WITH_FLATHUB=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-flathub) WITH_FLATHUB=0 ;;
+    *) usage; exit 1 ;;
+  esac
+done
+
+case "$MODE" in
+  status)
+    echo "=== DNF5 Mirror Override ==="
+    if [ -r "$OVERRIDE_FILE" ]; then
+      cat "$OVERRIDE_FILE"
+    else
+      echo "(official Fedora metalink active)"
+    fi
+    if command -v flatpak >/dev/null 2>&1; then
+      echo "=== Flatpak System Remotes ==="
+      flatpak remotes --system --show-details 2>/dev/null || true
+    fi
+    exit 0
+    ;;
+  tuna|ustc|sjtu|official)
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "chromaos-mirror: root privileges required to modify system mirrors" >&2
+  exit 1
+fi
+
+mkdir -p /etc/dnf/repos.override.d
+
+case "$MODE" in
+  tuna)
+    FED_BASE="https://mirrors.tuna.tsinghua.edu.cn/fedora"
+    FLAT_URL="https://mirror.sjtu.edu.cn/flathub"
+    ;;
+  ustc)
+    FED_BASE="https://mirrors.ustc.edu.cn/fedora"
+    FLAT_URL="https://mirror.sjtu.edu.cn/flathub"
+    ;;
+  sjtu)
+    FED_BASE="https://mirror.sjtu.edu.cn/fedora/fedora-linux"
+    FLAT_URL="https://mirror.sjtu.edu.cn/flathub"
+    ;;
+  official)
+    rm -f "$OVERRIDE_FILE"
+    FED_BASE=""
+    FLAT_URL="https://dl.flathub.org/repo/"
+    ;;
+esac
+
+if [ -n "$FED_BASE" ]; then
+  cat > "$OVERRIDE_FILE" <<EOF
+[fedora]
+metalink=
+baseurl=${FED_BASE}/releases/\$releasever/Everything/\$basearch/os/
+
+[updates]
+metalink=
+baseurl=${FED_BASE}/updates/\$releasever/Everything/\$basearch/
+EOF
+  chmod 0644 "$OVERRIDE_FILE"
+fi
+
+if [ "$WITH_FLATHUB" -eq 1 ] && command -v flatpak >/dev/null 2>&1; then
+  if flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
+    flatpak remote-modify --system --url="$FLAT_URL" flathub >/dev/null 2>&1 || true
+  fi
+fi
+
+echo "Applied ChromaOS mirror preset: $MODE"

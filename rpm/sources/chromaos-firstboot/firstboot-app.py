@@ -40,6 +40,22 @@ def current_network_summary() -> tuple[bool, str]:
 
 
 def apply_mirror_url(mirror_base: str) -> None:
+    override_dir = pathlib.Path("/etc/dnf/repos.override.d")
+    override_file = override_dir / "99-chromaos-mirror.repo"
+    if mirror_base:
+        override_dir.mkdir(parents=True, exist_ok=True)
+        override_file.write_text(
+            "[fedora]\n"
+            "metalink=\n"
+            f"baseurl={mirror_base}/releases/$releasever/Everything/$basearch/os/\n\n"
+            "[updates]\n"
+            "metalink=\n"
+            f"baseurl={mirror_base}/updates/$releasever/Everything/$basearch/\n",
+            encoding="utf-8",
+        )
+    else:
+        override_file.unlink(missing_ok=True)
+
     for repo_dir in (
         pathlib.Path("/etc/yum.repos.d"),
         pathlib.Path("/etc/distro.repos.d"),
@@ -150,12 +166,18 @@ def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) 
         env_dir = cfg_dir / "environment.d"
         env_dir.mkdir(parents=True, exist_ok=True)
         (env_dir / "60-chromaos-im.conf").write_text(
-            "QT_IM_MODULE=fcitx\nXMODIFIERS=@im=fcitx\n",
+            "XMODIFIERS=@im=fcitx\n",
             encoding="utf-8",
         )
         if desktop == "kde":
             (cfg_dir / "kwinrc").write_text(
-                "[Wayland]\nInputMethod[$e]=/usr/share/applications/org.fcitx.Fcitx5.desktop\n",
+                "[Input]\nTabletMode=auto\n\n"
+                "[Wayland]\nInputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop\n"
+                "VirtualKeyboardEnabled=true\n",
+                encoding="utf-8",
+            )
+            (cfg_dir / "plasmakeyboardrc").write_text(
+                "[General]\nenabledLocales=en_US,zh_CN\npanelFillScreenWidth=true\nvibrationEnabled=true\n",
                 encoding="utf-8",
             )
 
@@ -240,7 +262,7 @@ class InstallWorker(QThread):
                     pkgs.append("glibc-langpack-en")
                     opt_pkgs.append("langpacks-en")
                 if fcitx:
-                    opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-autostart"])
+                    opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-qt", "fcitx5-gtk", "fcitx5-autostart"])
                 if gaming and "gaming" in editions:
                     opt_pkgs.extend(editions["gaming"].get("optional_packages", []))
 
@@ -267,6 +289,11 @@ class InstallWorker(QThread):
                             ["flatpak", "remote-add", "--if-not-exists", "--system", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"],
                             check=False, text=True, capture_output=True, timeout=20,
                         )
+                        if mirror and any(k in mirror for k in ("tuna.tsinghua", "ustc.edu.cn", "mirror.sjtu")):
+                            subprocess.run(
+                                ["flatpak", "remote-modify", "--system", "--url=https://mirror.sjtu.edu.cn/flathub", "flathub"],
+                                check=False, text=True, capture_output=True, timeout=10,
+                            )
                     except Exception:
                         pass
 
