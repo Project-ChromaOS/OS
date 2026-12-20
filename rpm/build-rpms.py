@@ -159,15 +159,20 @@ MESA_RUNTIME_PACKAGES = (
     "mesa-libGL",
     "mesa-dri-drivers",
     "mesa-vulkan-drivers",
+    "mesa-libOpenCL",
 )
 MESA_BUILD_DEPS = [
+    "bindgen-cli",
     "bison",
     "bzip2",
+    "clang-devel",
     "elfutils-libelf-devel",
     "expat-devel",
     "flex",
     "gcc-c++",
     "glslang",
+    "libclc",
+    "libclc-spirv",
     "libdisplay-info-devel",
     "libglvnd-core-devel",
     "libglvnd-devel",
@@ -183,10 +188,15 @@ MESA_BUILD_DEPS = [
     "llvm-devel",
     "lm_sensors-devel",
     "ncurses-devel",
+    "OpenCL-ICD-Loader-devel",
+    "opencl-headers",
     "patch",
     "python3-mako",
     "python3-packaging",
     "python3-pyyaml",
+    "rust",
+    "rust-std-static",
+    "spirv-llvm-translator-devel",
     "spirv-tools-devel",
     "vulkan-headers",
     "wayland-devel",
@@ -202,6 +212,7 @@ def _mesa_build_key() -> str:
     for p in (
         REPO_ROOT / "rpm" / "specs" / "chromaos-mesa.spec",
         REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "0001-chromavk-27.0.patch",
+        REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "chromaos-mesa-rust-crates.tar.gz",
     ):
         h.update(p.read_bytes())
     return h.hexdigest()[:16]
@@ -245,7 +256,7 @@ def download_mesa_source(cache_dir: pathlib.Path) -> pathlib.Path:
 
 
 def ensure_mesa_cc_deps(cc_builder: pathlib.Path, *, use_qemu: bool) -> None:
-    marker = cc_builder / ".chromaos-cc-mesa-v1-ready"
+    marker = cc_builder / ".chromaos-cc-mesa-v2-ready"
     if marker.is_file():
         return
     with chroot_mounts(cc_builder, with_qemu=use_qemu):
@@ -330,9 +341,10 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
         sources_dir / "50-chromaos-vaapi.conf",
     )
 
-    # Patch TU_DEBUG if customized in board YAML
-    tu_dbg = board.get("desktop", {}).get("turnip_tu_debug", "noubwc")
-    (sources_dir / "50-chromaos-adreno.conf").write_text(f"TU_DEBUG={tu_dbg}\n", encoding="utf-8")
+    # Patch TU_DEBUG if customized in board YAML (default: UBWC enabled)
+    tu_dbg = board.get("desktop", {}).get("turnip_tu_debug", "")
+    adreno_conf = f"TU_DEBUG={tu_dbg}\n" if tu_dbg else "# ChromaVK Adreno UBWC enabled by default\nTU_DEBUG=\n"
+    (sources_dir / "50-chromaos-adreno.conf").write_text(adreno_conf, encoding="utf-8")
 
     spec_jobs = [
         ("chromaos-release.spec", []),
@@ -445,6 +457,10 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
         shutil.copy2(
             REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "0001-chromavk-27.0.patch",
             cc_top / "SOURCES" / "0001-chromavk-27.0.patch",
+        )
+        shutil.copy2(
+            REPO_ROOT / "rpm" / "sources" / "chromaos-mesa" / "chromaos-mesa-rust-crates.tar.gz",
+            cc_top / "SOURCES" / "chromaos-mesa-rust-crates.tar.gz",
         )
         shutil.copy2(specs_dir / "chromaos-mesa.spec", cc_top / "SPECS" / "chromaos-mesa.spec")
         with chroot_mounts(cc_builder, with_qemu=use_qemu):

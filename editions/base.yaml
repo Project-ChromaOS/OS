@@ -28,6 +28,7 @@ packages:
   - usbutils
   - mesa-dri-drivers
   - mesa-vulkan-drivers
+  - mesa-libOpenCL
   - vulkan-loader
   - libdrm
   - libva

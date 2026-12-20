@@ -5,33 +5,43 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        10.chromaos%{?dist}
+Release:        14.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
-License:        MIT AND BSD-3-Clause AND SGI-B-2.0
-URL:            https://www.mesa3d.org
+License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
+URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
 ExclusiveArch:  aarch64
 
 Source0:        mesa-%{mesa_commit}.tar.bz2
+Source1:        chromaos-mesa-rust-crates.tar.gz
 Patch0:         0001-chromavk-27.0.patch
 
+BuildRequires:  bindgen-cli
 BuildRequires:  bison
 BuildRequires:  bzip2
+BuildRequires:  clang-devel
 BuildRequires:  flex
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  glslang
+BuildRequires:  libclc
+BuildRequires:  libclc-spirv
 BuildRequires:  libglvnd-core-devel
 BuildRequires:  libglvnd-devel >= 1:1.3.2
 BuildRequires:  llvm-devel
 BuildRequires:  lm_sensors-devel
 BuildRequires:  meson
 BuildRequires:  ninja-build
+BuildRequires:  opencl-headers
 BuildRequires:  patch
 BuildRequires:  python3
 BuildRequires:  python3-mako
 BuildRequires:  python3-packaging
 BuildRequires:  python3-pyyaml
+BuildRequires:  rust
+BuildRequires:  rust-std-static
+BuildRequires:  spirv-llvm-translator-devel
 BuildRequires:  vulkan-headers
+BuildRequires:  pkgconfig(OpenCL)
 BuildRequires:  pkgconfig(expat)
 BuildRequires:  pkgconfig(glproto)
 BuildRequires:  pkgconfig(libdisplay-info)
@@ -158,6 +168,17 @@ Obsoletes:      mesa-vulkan-devel < %{version}-%{release}
 %description -n mesa-vulkan-drivers
 Mesa 27.0 Vulkan ICD drivers including ChromaVK for Qualcomm Adreno GPUs and Lavapipe.
 
+%package -n mesa-libOpenCL
+Summary:        Mesa RustiCL OpenCL 3.1 runtime driver for ChromaOS
+Requires:       mesa-dri-drivers%{?_isa} = %{version}-%{release}
+Requires:       libOpenCL.so.1()(64bit)
+Requires:       libclc
+Requires:       libclc-spirv
+
+%description -n mesa-libOpenCL
+Mesa 27.0 RustiCL OpenCL 3.1 runtime implementation for Qualcomm Adreno GPUs
+with freedreno enabled by default.
+
 %prep
 %setup -T -c -n %{name}-%{version}
 python3 -c "import os, shutil, tarfile
@@ -170,14 +191,32 @@ for p in os.listdir(top):
     shutil.move(os.path.join(top, p), p)
 os.rmdir(top)"
 patch -p1 < %{PATCH0}
+tar -xf %{SOURCE1} -C subprojects
 
 %build
+if ! pkg-config --exists libclc; then
+  _clc_pc_dir="$PWD/clc-pkgconfig"
+  mkdir -p "$_clc_pc_dir"
+  _res_dir="$(clang --print-resource-dir)"
+  _clc_ver="$(rpm -q --qf '%%{VERSION}' libclc 2>/dev/null || echo 23.1.6)"
+  cat > "$_clc_pc_dir/libclc.pc" <<EOF
+prefix=%{_prefix}
+libexecdir=${_res_dir}/lib
+
+Name: libclc
+Description: Library requirements of the OpenCL C programming language
+Version: ${_clc_ver}
+EOF
+  export PKG_CONFIG_PATH="${_clc_pc_dir}${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
 %meson \
   -Db_ndebug=true \
   -Dplatforms=x11,wayland \
   -Dgallium-drivers=freedreno,llvmpipe,virgl,zink \
   -Dvulkan-drivers=freedreno,swrast \
   -Dvulkan-layers=device-select \
+  -Dgallium-rusticl=true \
+  -Dgallium-rusticl-enable-drivers=freedreno \
   -Dgallium-va=disabled \
   -Dgallium-mediafoundation=disabled \
   -Dgles1=enabled \
@@ -205,6 +244,7 @@ rm -rf %{buildroot}
 ln -sf libGLX_mesa.so.0 %{buildroot}%{_libdir}/libGLX_system.so.0
 rm -f %{buildroot}%{_libdir}/libEGL_mesa.so
 rm -f %{buildroot}%{_libdir}/libGLX_mesa.so
+rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 
 %files -n mesa-filesystem
 %license licenses/MIT docs/license.rst
@@ -255,7 +295,36 @@ rm -f %{buildroot}%{_libdir}/libGLX_mesa.so
 %{_datadir}/vulkan/icd.d/lvp_icd.%{_arch}.json
 %{_datadir}/vulkan/implicit_layer.d/VkLayer_MESA_device_select.json
 
+%files -n mesa-libOpenCL
+%dir %{_sysconfdir}/OpenCL
+%dir %{_sysconfdir}/OpenCL/vendors
+%{_sysconfdir}/OpenCL/vendors/rusticl.icd
+%{_libdir}/libRusticlOpenCL.so.1*
+
 %changelog
+* Sun Dec 20 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-14.chromaos
+- Implement Batch 1-4 Vulkan 1.4 extensions (256 device extensions on Adreno 830)
+- Fix VK_EXT_shader_tile_image draw-to-draw CCU-to-GMEM coherency and static RP D/S handling
+- Fix VK_EXT_depth_range_unrestricted A8XX hardware viewport Z-clamp override
+- Clamp vkGetDeviceFaultDebugInfoKHR output writes cleanly and point URL to Mesa-Chromaos
+
+* Sun Dec 20 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-13.chromaos
+- Enable RustiCL software cl_khr_fp64 by default on soft-fp64 Gallium drivers
+  without requiring RUSTICL_FEATURES=fp64
+
+* Sun Dec 20 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-12.chromaos
+- Enable VK_KHR_shader_bfloat16, VK_KHR_cooperative_matrix (including
+  shaderBFloat16CooperativeMatrix), and VK_EXT_descriptor_heap on ChromaVK
+- Fix Wayland XB30 (R10G10B10X2_UNORM) UBWC presentation and resolve path
+- Enable software cl_khr_fp64 (single-rounded IEEE-754 fma) and report
+  CL_LOCAL local memory type in RustiCL OpenCL 3.1
+
+* Sun Dec 20 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-11.chromaos
+- Enable EXT_external_memory_host (with msm GEM userptr zero-copy),
+  EXT_post_depth_coverage, EXT_blend_operation_advanced, KHR_maintenance10,
+  and KHR_copy_memory_indirect on ChromaVK (Adreno 830)
+- Enable RustiCL OpenCL 3.1 (mesa-libOpenCL subpackage, freedreno default)
+
 * Sun Dec 20 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-10.chromaos
 - Sync Mesa to 27.0.0-devel and brand Adreno Vulkan driver as ChromaVK
 - Enable shaderFloat64, float32 atomics, EXT_shader_atomic_float2,

@@ -17,7 +17,7 @@ Part of [**Project ChromaOS**](https://github.com/Project-ChromaOS) · [**Websit
   - `kernel-chromaos` — `vmlinuz`, device tree `.dtb`, and modules
   - `chromaos-firmware-<board>` — board/WLAN/SoC firmware installed under `/usr/lib/firmware/updates`
   - `chromaos-device-<board>` — systemd hardware units (`piano-early-drm`, `piano-touchd`, `piano-irq-affinity`, `piano-perf-tune`, `zikway-xbox-remap`), udev rules, and ALSA UCM2
-  - `chromaos-desktop-config` — SDDM Wayland HiDPI (`scale=2`), Adreno `TU_DEBUG=noubwc`, `zram`, Wi-Fi powersave tuning, Firefox Wayland/VA-API + Flatpak defaults
+  - `chromaos-desktop-config` — SDDM Wayland HiDPI (`scale=2`), Adreno UBWC defaults, `zram`, Wi-Fi powersave tuning, Firefox Wayland/VA-API + Flatpak defaults
   - `chromaos-vaapi-iris` — native Qualcomm Iris VA-API driver (`msm_drv_video.so`: H.264/HEVC/VP9 dec/enc + VPP)
   - `chromaos-libssc` & `chromaos-iio-sensor-proxy` — Qualcomm ADSP Sensor Core (`Service 400`) auto-rotate & ambient light integration
 - **Universal Boot (`loopback` & `raw`)**:

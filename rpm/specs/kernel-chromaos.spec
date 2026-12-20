@@ -8,7 +8,7 @@
 
 Name:           kernel-chromaos
 Version:        %{rpmver}
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Near-mainline ARM64 Linux kernel and modules for ChromaOS (%{kver})
 License:        GPL-2.0-only
 URL:            https://github.com/Project-ChromaOS/linux-chromaos

@@ -44,4 +44,4 @@ image:
 
 desktop:
   display_mode: 1920x1080
-  turnip_tu_debug: noubwc
+  turnip_tu_debug: ""

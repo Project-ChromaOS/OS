@@ -2,7 +2,7 @@
 
 Name:           chromaos-desktop-config
 Version:        45
-Release:        6%{?dist}
+Release:        7%{?dist}
 Summary:        Tablet Wayland, Adreno Turnip, zram, and Wi-Fi defaults for ChromaOS
 License:        MIT
 URL:            https://code002.xyz
@@ -26,7 +26,7 @@ Source14:       flatpak-global.override
 
 %description
 Desktop ergonomics and hardware tuning defaults for ChromaOS on high-DPI
-ARM64 tablets (SDDM Wayland HiDPI + virtual keyboard, Adreno TU_DEBUG, zram,
+ARM64 tablets (SDDM Wayland HiDPI + virtual keyboard, Adreno UBWC defaults, zram,
 NetworkManager Wi-Fi powersave tuning, and Polkit wheel rule).
 
 %install
