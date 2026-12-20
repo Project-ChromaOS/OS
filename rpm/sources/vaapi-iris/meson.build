@@ -29,6 +29,7 @@ shared_module(
         'hevc_bitstream.c',
         'v4l2_dec.c',
         'v4l2_enc.c',
+        'vpp.c',
     ],
     name_prefix: '',
     dependencies: [dep_libva, dep_libdrm, dep_threads],

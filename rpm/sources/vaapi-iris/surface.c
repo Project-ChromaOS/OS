@@ -33,7 +33,61 @@ static const VAImageFormat g_image_formats[] = {
         .byte_order = VA_LSB_FIRST,
         .bits_per_pixel = 24,
     },
+    {
+        .fourcc = VA_FOURCC_BGRA,
+        .byte_order = VA_LSB_FIRST,
+        .bits_per_pixel = 32,
+        .depth = 32,
+        .red_mask = 0x00ff0000,
+        .green_mask = 0x0000ff00,
+        .blue_mask = 0x000000ff,
+        .alpha_mask = 0xff000000,
+    },
+    {
+        .fourcc = VA_FOURCC_RGBA,
+        .byte_order = VA_LSB_FIRST,
+        .bits_per_pixel = 32,
+        .depth = 32,
+        .red_mask = 0x000000ff,
+        .green_mask = 0x0000ff00,
+        .blue_mask = 0x00ff0000,
+        .alpha_mask = 0xff000000,
+    },
+    {
+        .fourcc = VA_FOURCC_BGRX,
+        .byte_order = VA_LSB_FIRST,
+        .bits_per_pixel = 32,
+        .depth = 24,
+        .red_mask = 0x00ff0000,
+        .green_mask = 0x0000ff00,
+        .blue_mask = 0x000000ff,
+    },
+    {
+        .fourcc = VA_FOURCC_RGBX,
+        .byte_order = VA_LSB_FIRST,
+        .bits_per_pixel = 32,
+        .depth = 24,
+        .red_mask = 0x000000ff,
+        .green_mask = 0x0000ff00,
+        .blue_mask = 0x00ff0000,
+    },
 };
+
+static bool is_rgb32_fourcc(uint32_t fc)
+{
+    return fc == VA_FOURCC_BGRA || fc == VA_FOURCC_RGBA ||
+           fc == VA_FOURCC_BGRX || fc == VA_FOURCC_RGBX;
+}
+
+static const VAImageFormat *find_image_format(uint32_t fc)
+{
+    size_t n = sizeof(g_image_formats) / sizeof(g_image_formats[0]);
+    for (size_t i = 0; i < n; i++) {
+        if (g_image_formats[i].fourcc == fc)
+            return &g_image_formats[i];
+    }
+    return &g_image_formats[0];
+}
 
 int iris_dmabuf_sync(int fd, bool start, bool write)
 {
@@ -131,6 +185,67 @@ VAStatus iris_QuerySurfaceAttributes(
     if (!cfg)
         return VA_STATUS_ERROR_INVALID_CONFIG;
 
+    if (cfg->entrypoint == VAEntrypointVideoProc) {
+        static const uint32_t vpp_fmts[] = {
+            VA_FOURCC_NV12,
+            VA_FOURCC_P010,
+            VA_FOURCC_BGRA,
+            VA_FOURCC_RGBA,
+            VA_FOURCC_BGRX,
+            VA_FOURCC_RGBX,
+        };
+        const unsigned int nf = (unsigned int)(sizeof(vpp_fmts) / sizeof(vpp_fmts[0]));
+        const unsigned int total = nf + 5U;
+        if (!attrib_list) {
+            *num_attribs = total;
+            return VA_STATUS_SUCCESS;
+        }
+        if (*num_attribs < total) {
+            *num_attribs = total;
+            return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
+        }
+        unsigned int k = 0;
+        for (unsigned int i = 0; i < nf; i++) {
+            attrib_list[k++] = (VASurfaceAttrib){
+                .type = VASurfaceAttribPixelFormat,
+                .flags = VA_SURFACE_ATTRIB_GETTABLE | VA_SURFACE_ATTRIB_SETTABLE,
+                .value = { .type = VAGenericValueTypeInteger, .value.i = (int)vpp_fmts[i] },
+            };
+        }
+        attrib_list[k++] = (VASurfaceAttrib){
+            .type = VASurfaceAttribMemoryType,
+            .flags = VA_SURFACE_ATTRIB_GETTABLE | VA_SURFACE_ATTRIB_SETTABLE,
+            .value = {
+                .type = VAGenericValueTypeInteger,
+                .value.i = VA_SURFACE_ATTRIB_MEM_TYPE_VA |
+                           VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME |
+                           VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
+            },
+        };
+        attrib_list[k++] = (VASurfaceAttrib){
+            .type = VASurfaceAttribMinWidth,
+            .flags = VA_SURFACE_ATTRIB_GETTABLE,
+            .value = { .type = VAGenericValueTypeInteger, .value.i = IRIS_MIN_WIDTH },
+        };
+        attrib_list[k++] = (VASurfaceAttrib){
+            .type = VASurfaceAttribMaxWidth,
+            .flags = VA_SURFACE_ATTRIB_GETTABLE,
+            .value = { .type = VAGenericValueTypeInteger, .value.i = IRIS_MAX_WIDTH },
+        };
+        attrib_list[k++] = (VASurfaceAttrib){
+            .type = VASurfaceAttribMinHeight,
+            .flags = VA_SURFACE_ATTRIB_GETTABLE,
+            .value = { .type = VAGenericValueTypeInteger, .value.i = IRIS_MIN_HEIGHT },
+        };
+        attrib_list[k++] = (VASurfaceAttrib){
+            .type = VASurfaceAttribMaxHeight,
+            .flags = VA_SURFACE_ATTRIB_GETTABLE,
+            .value = { .type = VAGenericValueTypeInteger, .value.i = IRIS_MAX_HEIGHT },
+        };
+        *num_attribs = k;
+        return VA_STATUS_SUCCESS;
+    }
+
     uint32_t pixfmt = (cfg->rt_format == VA_RT_FORMAT_YUV420_10) ? VA_FOURCC_P010 : VA_FOURCC_NV12;
     const VASurfaceAttrib attrs[] = {
         {
@@ -204,10 +319,16 @@ VAStatus iris_CreateSurfaces2(
         return VA_STATUS_ERROR_INVALID_PARAMETER;
     if (width == 0 || height == 0 || width > IRIS_MAX_WIDTH || height > IRIS_MAX_HEIGHT)
         return VA_STATUS_ERROR_RESOLUTION_NOT_SUPPORTED;
-    if (format != VA_RT_FORMAT_YUV420 && format != VA_RT_FORMAT_YUV420_10)
+    if (format != VA_RT_FORMAT_YUV420 &&
+        format != VA_RT_FORMAT_YUV420_10 &&
+        format != VA_RT_FORMAT_RGB32)
         return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
 
-    uint32_t pixfmt = (format == VA_RT_FORMAT_YUV420_10) ? VA_FOURCC_P010 : VA_FOURCC_NV12;
+    uint32_t pixfmt = VA_FOURCC_NV12;
+    if (format == VA_RT_FORMAT_YUV420_10)
+        pixfmt = VA_FOURCC_P010;
+    else if (format == VA_RT_FORMAT_RGB32)
+        pixfmt = VA_FOURCC_BGRA;
     uint32_t mem_type = VA_SURFACE_ATTRIB_MEM_TYPE_VA;
     void *ext_desc = NULL;
 
@@ -216,7 +337,8 @@ VAStatus iris_CreateSurfaces2(
         switch (a->type) {
         case VASurfaceAttribPixelFormat:
             pixfmt = (uint32_t)a->value.value.i;
-            if (pixfmt != VA_FOURCC_NV12 && pixfmt != VA_FOURCC_P010)
+            if (pixfmt != VA_FOURCC_NV12 && pixfmt != VA_FOURCC_P010 &&
+                !is_rgb32_fourcc(pixfmt))
                 return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
             break;
         case VASurfaceAttribMemoryType:
@@ -283,23 +405,37 @@ VAStatus iris_CreateSurfaces2(
             }
             s->owns_storage = false;
             s->drm_modifier = desc->objects[0].drm_format_modifier;
-            s->stride = desc->layers[0].pitch[0] ? desc->layers[0].pitch[0] : IRIS_ALIGN(width, IRIS_STRIDE_ALIGN);
-            s->uv_offset = (desc->layers[0].num_planes > 1)
-                ? desc->layers[0].offset[1]
-                : (s->stride * IRIS_ALIGN(height, IRIS_HEIGHT_ALIGN));
-            s->aligned_height = s->stride ? (s->uv_offset / s->stride) : IRIS_ALIGN(height, IRIS_HEIGHT_ALIGN);
-            s->size = desc->objects[0].size ? desc->objects[0].size : (s->stride * s->aligned_height * 3U / 2U);
+            if (is_rgb32_fourcc(pixfmt)) {
+                s->stride = desc->layers[0].pitch[0] ? desc->layers[0].pitch[0] : IRIS_ALIGN(width * 4U, IRIS_STRIDE_ALIGN);
+                s->uv_offset = 0;
+                s->aligned_height = height;
+                s->size = desc->objects[0].size ? desc->objects[0].size : (s->stride * s->aligned_height);
+            } else {
+                s->stride = desc->layers[0].pitch[0] ? desc->layers[0].pitch[0] : IRIS_ALIGN(width, IRIS_STRIDE_ALIGN);
+                s->uv_offset = (desc->layers[0].num_planes > 1)
+                    ? desc->layers[0].offset[1]
+                    : (s->stride * IRIS_ALIGN(height, IRIS_HEIGHT_ALIGN));
+                s->aligned_height = s->stride ? (s->uv_offset / s->stride) : IRIS_ALIGN(height, IRIS_HEIGHT_ALIGN);
+                s->size = desc->objects[0].size ? desc->objects[0].size : (s->stride * s->aligned_height * 3U / 2U);
+            }
             s->cpu_ptr = mmap(NULL, s->size, PROT_READ | PROT_WRITE, MAP_SHARED, s->prime_fd, 0);
             if (s->cpu_ptr == MAP_FAILED)
                 s->cpu_ptr = NULL;
         } else {
-            uint32_t w_al = IRIS_ALIGN(width, IRIS_STRIDE_ALIGN);
-            s->stride = (pixfmt == VA_FOURCC_P010)
-                ? IRIS_ALIGN(w_al * 2U, IRIS_P010_STRIDE_ALIGN)
-                : w_al;
-            s->aligned_height = IRIS_ALIGN(height, IRIS_HEIGHT_ALIGN);
-            s->uv_offset = s->stride * s->aligned_height;
-            s->size = s->uv_offset + (s->stride * s->aligned_height) / 2U;
+            if (is_rgb32_fourcc(pixfmt)) {
+                s->stride = IRIS_ALIGN(width * 4U, IRIS_STRIDE_ALIGN);
+                s->aligned_height = height;
+                s->uv_offset = 0;
+                s->size = s->stride * s->aligned_height;
+            } else {
+                uint32_t w_al = IRIS_ALIGN(width, IRIS_STRIDE_ALIGN);
+                s->stride = (pixfmt == VA_FOURCC_P010)
+                    ? IRIS_ALIGN(w_al * 2U, IRIS_P010_STRIDE_ALIGN)
+                    : w_al;
+                s->aligned_height = IRIS_ALIGN(height, IRIS_HEIGHT_ALIGN);
+                s->uv_offset = s->stride * s->aligned_height;
+                s->size = s->uv_offset + (s->stride * s->aligned_height) / 2U;
+            }
             if (!alloc_surface_storage(d, s)) {
                 iris_surface_free_slot(d, s);
                 for (unsigned int k = 0; k < created; k++) {
@@ -421,7 +557,8 @@ static bool image_format_supported(uint32_t fourcc)
     return fourcc == VA_FOURCC_NV12 ||
            fourcc == VA_FOURCC_I420 ||
            fourcc == VA_FOURCC_YV12 ||
-           fourcc == VA_FOURCC_P010;
+           fourcc == VA_FOURCC_P010 ||
+           is_rgb32_fourcc(fourcc);
 }
 
 VAStatus iris_CreateImage(
@@ -457,11 +594,18 @@ VAStatus iris_CreateImage(
 
     uint32_t w_aligned = IRIS_ALIGN((uint32_t)width, 2U);
     uint32_t h_aligned = IRIS_ALIGN((uint32_t)height, 2U);
-    uint32_t y_size = (format->fourcc == VA_FOURCC_P010)
-        ? (w_aligned * 2U * h_aligned)
-        : (w_aligned * h_aligned);
-    uint32_t uv_size = y_size / 2U;
-    uint32_t total_size = y_size + uv_size;
+    uint32_t y_size = 0;
+    uint32_t uv_size = 0;
+    uint32_t total_size;
+    if (is_rgb32_fourcc(format->fourcc)) {
+        total_size = (uint32_t)width * 4U * (uint32_t)height;
+    } else {
+        y_size = (format->fourcc == VA_FOURCC_P010)
+            ? (w_aligned * 2U * h_aligned)
+            : (w_aligned * h_aligned);
+        uv_size = y_size / 2U;
+        total_size = y_size + uv_size;
+    }
 
     void *mem = calloc(1, total_size);
     if (!mem) {
@@ -490,7 +634,11 @@ VAStatus iris_CreateImage(
     im->va_image.height = (uint16_t)height;
     im->va_image.data_size = total_size;
 
-    if (format->fourcc == VA_FOURCC_NV12 || format->fourcc == VA_FOURCC_P010) {
+    if (is_rgb32_fourcc(format->fourcc)) {
+        im->va_image.num_planes = 1;
+        im->va_image.pitches[0] = (uint32_t)width * 4U;
+        im->va_image.offsets[0] = 0;
+    } else if (format->fourcc == VA_FOURCC_NV12 || format->fourcc == VA_FOURCC_P010) {
         uint32_t pitch = (format->fourcc == VA_FOURCC_P010) ? (w_aligned * 2U) : w_aligned;
         im->va_image.num_planes = 2;
         im->va_image.pitches[0] = pitch;
@@ -564,16 +712,22 @@ VAStatus iris_DeriveImage(
     im->is_derived = true;
     im->derived_surface = s->id;
     im->va_image.image_id = im->id;
-    im->va_image.format = (s->fourcc == VA_FOURCC_P010) ? g_image_formats[3] : g_image_formats[0];
+    im->va_image.format = *find_image_format(s->fourcc);
     im->va_image.buf = b->id;
     im->va_image.width = (uint16_t)s->width;
     im->va_image.height = (uint16_t)s->height;
     im->va_image.data_size = s->size;
-    im->va_image.num_planes = 2;
-    im->va_image.pitches[0] = s->stride;
-    im->va_image.pitches[1] = s->stride;
-    im->va_image.offsets[0] = 0;
-    im->va_image.offsets[1] = s->uv_offset;
+    if (is_rgb32_fourcc(s->fourcc)) {
+        im->va_image.num_planes = 1;
+        im->va_image.pitches[0] = s->stride;
+        im->va_image.offsets[0] = 0;
+    } else {
+        im->va_image.num_planes = 2;
+        im->va_image.pitches[0] = s->stride;
+        im->va_image.pitches[1] = s->stride;
+        im->va_image.offsets[0] = 0;
+        im->va_image.offsets[1] = s->uv_offset;
+    }
 
     *image = im->va_image;
     pthread_mutex_unlock(&d->lock);
@@ -635,7 +789,20 @@ VAStatus iris_GetImage(
     const uint8_t *src_uv = src_y + s->uv_offset;
     uint32_t fourcc = im->va_image.format.fourcc;
 
-    if (s->fourcc == VA_FOURCC_P010) {
+    if (is_rgb32_fourcc(s->fourcc)) {
+        if (!is_rgb32_fourcc(fourcc)) {
+            iris_dmabuf_sync(s->prime_fd, false, false);
+            pthread_mutex_unlock(&d->lock);
+            return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
+        }
+        unsigned int row_bytes = width * 4U;
+        unsigned int x_bytes = (unsigned int)x * 4U;
+        for (unsigned int row = 0; row < height; row++) {
+            memcpy(dst_base + im->va_image.offsets[0] + row * im->va_image.pitches[0],
+                   src_y + ((unsigned int)y + row) * s->stride + x_bytes,
+                   row_bytes);
+        }
+    } else if (s->fourcc == VA_FOURCC_P010) {
         if (fourcc != VA_FOURCC_P010) {
             iris_dmabuf_sync(s->prime_fd, false, false);
             pthread_mutex_unlock(&d->lock);
@@ -734,35 +901,51 @@ VAStatus iris_PutImage(
     uint32_t fourcc = im->va_image.format.fourcc;
 
     iris_dmabuf_sync(s->prime_fd, true, true);
-    for (unsigned int row = 0; row < ch_px; row++) {
-        memcpy(dst_y + ((unsigned int)dest_y + row) * s->stride + (unsigned int)dest_x,
-               src_base + im->va_image.offsets[0] +
-                   ((unsigned int)src_y + row) * im->va_image.pitches[0] + (unsigned int)src_x,
-               cw_px);
-    }
-
-    unsigned int ch = ch_px / 2U;
-    unsigned int cw = cw_px / 2U;
-    if (fourcc == VA_FOURCC_NV12) {
-        for (unsigned int row = 0; row < ch; row++) {
-            memcpy(dst_uv + ((unsigned int)(dest_y / 2) + row) * s->stride + ((unsigned int)dest_x & ~1U),
-                   src_base + im->va_image.offsets[1] +
-                       ((unsigned int)(src_y / 2) + row) * im->va_image.pitches[1] +
-                       ((unsigned int)src_x & ~1U),
-                   cw_px);
+    if (is_rgb32_fourcc(s->fourcc)) {
+        if (!is_rgb32_fourcc(fourcc)) {
+            iris_dmabuf_sync(s->prime_fd, false, true);
+            pthread_mutex_unlock(&d->lock);
+            return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
+        }
+        unsigned int row_bytes = cw_px * 4U;
+        for (unsigned int row = 0; row < ch_px; row++) {
+            memcpy(dst_y + ((unsigned int)dest_y + row) * s->stride + (unsigned int)dest_x * 4U,
+                   src_base + im->va_image.offsets[0] +
+                       ((unsigned int)src_y + row) * im->va_image.pitches[0] +
+                       (unsigned int)src_x * 4U,
+                   row_bytes);
         }
     } else {
-        const uint8_t *su = src_base + im->va_image.offsets[fourcc == VA_FOURCC_YV12 ? 2 : 1];
-        const uint8_t *sv = src_base + im->va_image.offsets[fourcc == VA_FOURCC_YV12 ? 1 : 2];
-        uint32_t up = im->va_image.pitches[fourcc == VA_FOURCC_YV12 ? 2 : 1];
-        uint32_t vp = im->va_image.pitches[fourcc == VA_FOURCC_YV12 ? 1 : 2];
-        for (unsigned int row = 0; row < ch; row++) {
-            const uint8_t *pu = su + ((unsigned int)(src_y / 2) + row) * up + (unsigned int)(src_x / 2);
-            const uint8_t *pv = sv + ((unsigned int)(src_y / 2) + row) * vp + (unsigned int)(src_x / 2);
-            uint8_t *dp = dst_uv + ((unsigned int)(dest_y / 2) + row) * s->stride + ((unsigned int)dest_x & ~1U);
-            for (unsigned int col = 0; col < cw; col++) {
-                dp[col * 2U] = pu[col];
-                dp[col * 2U + 1U] = pv[col];
+        for (unsigned int row = 0; row < ch_px; row++) {
+            memcpy(dst_y + ((unsigned int)dest_y + row) * s->stride + (unsigned int)dest_x,
+                   src_base + im->va_image.offsets[0] +
+                       ((unsigned int)src_y + row) * im->va_image.pitches[0] + (unsigned int)src_x,
+                   cw_px);
+        }
+
+        unsigned int ch = ch_px / 2U;
+        unsigned int cw = cw_px / 2U;
+        if (fourcc == VA_FOURCC_NV12) {
+            for (unsigned int row = 0; row < ch; row++) {
+                memcpy(dst_uv + ((unsigned int)(dest_y / 2) + row) * s->stride + ((unsigned int)dest_x & ~1U),
+                       src_base + im->va_image.offsets[1] +
+                           ((unsigned int)(src_y / 2) + row) * im->va_image.pitches[1] +
+                           ((unsigned int)src_x & ~1U),
+                       cw_px);
+            }
+        } else {
+            const uint8_t *su = src_base + im->va_image.offsets[fourcc == VA_FOURCC_YV12 ? 2 : 1];
+            const uint8_t *sv = src_base + im->va_image.offsets[fourcc == VA_FOURCC_YV12 ? 1 : 2];
+            uint32_t up = im->va_image.pitches[fourcc == VA_FOURCC_YV12 ? 2 : 1];
+            uint32_t vp = im->va_image.pitches[fourcc == VA_FOURCC_YV12 ? 1 : 2];
+            for (unsigned int row = 0; row < ch; row++) {
+                const uint8_t *pu = su + ((unsigned int)(src_y / 2) + row) * up + (unsigned int)(src_x / 2);
+                const uint8_t *pv = sv + ((unsigned int)(src_y / 2) + row) * vp + (unsigned int)(src_x / 2);
+                uint8_t *dp = dst_uv + ((unsigned int)(dest_y / 2) + row) * s->stride + ((unsigned int)dest_x & ~1U);
+                for (unsigned int col = 0; col < cw; col++) {
+                    dp[col * 2U] = pu[col];
+                    dp[col * 2U + 1U] = pv[col];
+                }
             }
         }
     }
@@ -776,7 +959,6 @@ VAStatus iris_ExportSurfaceHandle(
     VADriverContextP ctx, VASurfaceID surface_id,
     uint32_t mem_type, uint32_t flags, void *descriptor)
 {
-    (void)flags;
     iris_driver_data_t *d = iris_drv(ctx);
     if (!descriptor)
         return VA_STATUS_ERROR_INVALID_PARAMETER;
@@ -805,8 +987,29 @@ VAStatus iris_ExportSurfaceHandle(
         return VA_STATUS_ERROR_ALLOCATION_FAILED;
     }
 
-    uint32_t va_fc = (s->fourcc == VA_FOURCC_P010) ? VA_FOURCC_P010 : VA_FOURCC_NV12;
-    uint32_t drm_fc = (s->fourcc == VA_FOURCC_P010) ? DRM_FORMAT_P010 : DRM_FORMAT_NV12;
+    uint32_t va_fc = s->fourcc;
+    uint32_t drm_fc = DRM_FORMAT_NV12;
+    uint32_t num_planes = 2;
+    bool separate = ((flags & VA_EXPORT_SURFACE_SEPARATE_LAYERS) != 0) &&
+                    !is_rgb32_fourcc(s->fourcc);
+    if (s->fourcc == VA_FOURCC_P010) {
+        drm_fc = DRM_FORMAT_P010;
+    } else if (s->fourcc == VA_FOURCC_BGRA) {
+        drm_fc = DRM_FORMAT_ARGB8888;
+        num_planes = 1;
+    } else if (s->fourcc == VA_FOURCC_RGBA) {
+        drm_fc = DRM_FORMAT_ABGR8888;
+        num_planes = 1;
+    } else if (s->fourcc == VA_FOURCC_BGRX) {
+        drm_fc = DRM_FORMAT_XRGB8888;
+        num_planes = 1;
+    } else if (s->fourcc == VA_FOURCC_RGBX) {
+        drm_fc = DRM_FORMAT_XBGR8888;
+        num_planes = 1;
+    }
+
+    uint32_t l0_fc = (s->fourcc == VA_FOURCC_P010) ? DRM_FORMAT_R16 : DRM_FORMAT_R8;
+    uint32_t l1_fc = (s->fourcc == VA_FOURCC_P010) ? DRM_FORMAT_GR1616 : DRM_FORMAT_GR88;
 
     if (mem_type == VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2) {
         VADRMPRIMESurfaceDescriptor *desc = (VADRMPRIMESurfaceDescriptor *)descriptor;
@@ -818,15 +1021,31 @@ VAStatus iris_ExportSurfaceHandle(
         desc->objects[0].fd = dup_fd;
         desc->objects[0].size = s->size;
         desc->objects[0].drm_format_modifier = s->drm_modifier;
-        desc->num_layers = 1;
-        desc->layers[0].drm_format = drm_fc;
-        desc->layers[0].num_planes = 2;
-        desc->layers[0].object_index[0] = 0;
-        desc->layers[0].object_index[1] = 0;
-        desc->layers[0].offset[0] = 0;
-        desc->layers[0].offset[1] = s->uv_offset;
-        desc->layers[0].pitch[0] = s->stride;
-        desc->layers[0].pitch[1] = s->stride;
+        if (separate) {
+            desc->num_layers = 2;
+            desc->layers[0].drm_format = l0_fc;
+            desc->layers[0].num_planes = 1;
+            desc->layers[0].object_index[0] = 0;
+            desc->layers[0].offset[0] = 0;
+            desc->layers[0].pitch[0] = s->stride;
+            desc->layers[1].drm_format = l1_fc;
+            desc->layers[1].num_planes = 1;
+            desc->layers[1].object_index[0] = 0;
+            desc->layers[1].offset[0] = s->uv_offset;
+            desc->layers[1].pitch[0] = s->stride;
+        } else {
+            desc->num_layers = 1;
+            desc->layers[0].drm_format = drm_fc;
+            desc->layers[0].num_planes = num_planes;
+            desc->layers[0].object_index[0] = 0;
+            desc->layers[0].offset[0] = 0;
+            desc->layers[0].pitch[0] = s->stride;
+            if (num_planes > 1) {
+                desc->layers[0].object_index[1] = 0;
+                desc->layers[0].offset[1] = s->uv_offset;
+                desc->layers[0].pitch[1] = s->stride;
+            }
+        }
     } else {
         VADRMPRIME3SurfaceDescriptor *desc = (VADRMPRIME3SurfaceDescriptor *)descriptor;
         memset(desc, 0, sizeof(*desc));
@@ -837,15 +1056,31 @@ VAStatus iris_ExportSurfaceHandle(
         desc->objects[0].fd = dup_fd;
         desc->objects[0].size = s->size;
         desc->objects[0].drm_format_modifier = s->drm_modifier;
-        desc->num_layers = 1;
-        desc->layers[0].drm_format = drm_fc;
-        desc->layers[0].num_planes = 2;
-        desc->layers[0].object_index[0] = 0;
-        desc->layers[0].object_index[1] = 0;
-        desc->layers[0].offset[0] = 0;
-        desc->layers[0].offset[1] = s->uv_offset;
-        desc->layers[0].pitch[0] = s->stride;
-        desc->layers[0].pitch[1] = s->stride;
+        if (separate) {
+            desc->num_layers = 2;
+            desc->layers[0].drm_format = l0_fc;
+            desc->layers[0].num_planes = 1;
+            desc->layers[0].object_index[0] = 0;
+            desc->layers[0].offset[0] = 0;
+            desc->layers[0].pitch[0] = s->stride;
+            desc->layers[1].drm_format = l1_fc;
+            desc->layers[1].num_planes = 1;
+            desc->layers[1].object_index[0] = 0;
+            desc->layers[1].offset[0] = s->uv_offset;
+            desc->layers[1].pitch[0] = s->stride;
+        } else {
+            desc->num_layers = 1;
+            desc->layers[0].drm_format = drm_fc;
+            desc->layers[0].num_planes = num_planes;
+            desc->layers[0].object_index[0] = 0;
+            desc->layers[0].offset[0] = 0;
+            desc->layers[0].pitch[0] = s->stride;
+            if (num_planes > 1) {
+                desc->layers[0].object_index[1] = 0;
+                desc->layers[0].offset[1] = s->uv_offset;
+                desc->layers[0].pitch[1] = s->stride;
+            }
+        }
         desc->flags = 0;
     }
 

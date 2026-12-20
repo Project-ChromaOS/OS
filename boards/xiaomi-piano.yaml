@@ -49,7 +49,7 @@ boot:
     - /sys/bus/platform/drivers/msm_dpu/ae01000.display-controller
 
 kernel:
-  version: 7.4.0-rc6-piano-fydeos
+  version: 7.4.0-rc6-piano-chromaos
   image: ../device-xiaomi-piano/kernel/Image
   dtb: ../device-xiaomi-piano/kernel/sm8750-xiaomi-piano-desktop.dtb
   modules_tar: ../device-xiaomi-piano/kernel/modules.tar.zst

@@ -1,0 +1,78 @@
+#!/usr/bin/sh
+set -u
+
+CACHE_DIR="/etc/chromaos"
+CACHE_FILE="${CACHE_DIR}/wlan-mac"
+NM_CONF="/etc/NetworkManager/conf.d/11-chromaos-wifi-mac.conf"
+
+is_valid_mac() {
+  echo "$1" | grep -Eq '^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$'
+}
+
+resolve_mac() {
+  if [ -r "$CACHE_FILE" ]; then
+    cached=$(head -n 1 "$CACHE_FILE" 2>/dev/null | tr -d '[:space:]')
+    if is_valid_mac "$cached"; then
+      echo "$cached"
+      return 0
+    fi
+  fi
+
+  mac=""
+  if [ -b /dev/disk/by-partlabel/persist ]; then
+    mnt=$(mktemp -d /tmp/piano-persist.XXXXXX 2>/dev/null || echo "")
+    if [ -n "$mnt" ]; then
+      if mount -o ro /dev/disk/by-partlabel/persist "$mnt" >/dev/null 2>&1; then
+        if [ -r "${mnt}/wlan/wlan_mac.bin" ]; then
+          raw=$(grep -E '^wlan0=' "${mnt}/wlan/wlan_mac.bin" 2>/dev/null | head -n 1 | cut -d= -f2 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+          if echo "$raw" | grep -Eq '^[0-9A-F]{12}$'; then
+            mac=$(printf '%s:%s:%s:%s:%s:%s' \
+              "$(echo "$raw" | cut -c1-2)" \
+              "$(echo "$raw" | cut -c3-4)" \
+              "$(echo "$raw" | cut -c5-6)" \
+              "$(echo "$raw" | cut -c7-8)" \
+              "$(echo "$raw" | cut -c9-10)" \
+              "$(echo "$raw" | cut -c11-12)")
+          fi
+        fi
+        umount "$mnt" >/dev/null 2>&1 || true
+      fi
+      rmdir "$mnt" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [ -z "$mac" ]; then
+    seed=$(cat /etc/machine-id 2>/dev/null || cat /sys/firmware/devicetree/base/serial-number 2>/dev/null || echo "chromaos-piano-wifi")
+    hex=$(printf '%s' "$seed" | sha256sum | cut -c1-12 | tr '[:lower:]' '[:upper:]')
+    b0=$(( (0x$(printf '%.2s' "$hex") & 254) | 2 ))
+    mac=$(printf '%02X:%s:%s:%s:%s:%s' \
+      "$b0" \
+      "$(echo "$hex" | cut -c3-4)" \
+      "$(echo "$hex" | cut -c5-6)" \
+      "$(echo "$hex" | cut -c7-8)" \
+      "$(echo "$hex" | cut -c9-10)" \
+      "$(echo "$hex" | cut -c11-12)")
+  fi
+
+  mkdir -p "$CACHE_DIR" 2>/dev/null || true
+  printf '%s\n' "$mac" > "$CACHE_FILE" 2>/dev/null || true
+  chmod 0644 "$CACHE_FILE" 2>/dev/null || true
+  echo "$mac"
+}
+
+MAC=$(resolve_mac)
+is_valid_mac "$MAC" || exit 0
+
+mkdir -p /etc/NetworkManager/conf.d 2>/dev/null || true
+cat > "$NM_CONF" << EOF
+[device-chromaos-wifi-mac]
+match-device=interface-name:wlp*
+wifi.scan-rand-mac-address=no
+
+[connection-chromaos-wifi-mac]
+match-device=interface-name:wlp*
+wifi.cloned-mac-address=${MAC}
+EOF
+chmod 0644 "$NM_CONF" 2>/dev/null || true
+
+exit 0

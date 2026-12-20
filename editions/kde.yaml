@@ -37,6 +37,8 @@ packages:
   - xorg-x11-server-Xwayland
   - qt6-qtvirtualkeyboard
   - plasma-keyboard
+  - langpacks-en
+  - langpacks-zh_CN
   - plasma-discover
   - plasma-discover-flatpak
   - kde-connect

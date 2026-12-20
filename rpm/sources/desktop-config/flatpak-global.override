@@ -1,0 +1,9 @@
+[Context]
+devices=dri;
+sockets=wayland;fallback-x11;
+
+[Environment]
+MOZ_ENABLE_WAYLAND=1
+MOZ_DISABLE_RDD_SANDBOX=1
+GST_VA_ALL_DRIVERS=1
+TU_DEBUG=noubwc

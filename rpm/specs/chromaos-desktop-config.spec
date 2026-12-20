@@ -2,7 +2,7 @@
 
 Name:           chromaos-desktop-config
 Version:        45
-Release:        4%{?dist}
+Release:        6%{?dist}
 Summary:        Tablet Wayland, Adreno Turnip, zram, and Wi-Fi defaults for ChromaOS
 License:        MIT
 URL:            https://code002.xyz
@@ -20,6 +20,9 @@ Source8:        99-chromaos-journald.conf
 Source9:        10-chromaos-sleep.conf
 Source10:       10-chromaos-power.conf
 Source11:       ksplashrc
+Source12:       99-chromaos-vaapi.js
+Source13:       60-chromaos-browser.conf
+Source14:       flatpak-global.override
 
 %description
 Desktop ergonomics and hardware tuning defaults for ChromaOS on high-DPI
@@ -40,6 +43,9 @@ install -Dpm 0644 %{SOURCE8} %{buildroot}%{_sysconfdir}/systemd/journald.conf.d/
 install -Dpm 0644 %{SOURCE9} %{buildroot}%{_sysconfdir}/systemd/sleep.conf.d/10-chromaos-sleep.conf
 install -Dpm 0644 %{SOURCE10} %{buildroot}%{_sysconfdir}/systemd/logind.conf.d/10-chromaos-power.conf
 install -Dpm 0644 %{SOURCE11} %{buildroot}%{_sysconfdir}/xdg/ksplashrc
+install -Dpm 0644 %{SOURCE12} %{buildroot}%{_sysconfdir}/firefox/pref/99-chromaos-vaapi.js
+install -Dpm 0644 %{SOURCE13} %{buildroot}%{_sysconfdir}/environment.d/60-chromaos-browser.conf
+install -Dpm 0644 %{SOURCE14} %{buildroot}%{_sharedstatedir}/flatpak/overrides/global
 
 %files
 %config(noreplace) %{_sysconfdir}/sddm.conf.d/10-chromaos-wayland.conf
@@ -54,3 +60,8 @@ install -Dpm 0644 %{SOURCE11} %{buildroot}%{_sysconfdir}/xdg/ksplashrc
 %config(noreplace) %{_sysconfdir}/systemd/sleep.conf.d/10-chromaos-sleep.conf
 %config(noreplace) %{_sysconfdir}/systemd/logind.conf.d/10-chromaos-power.conf
 %config(noreplace) %{_sysconfdir}/xdg/ksplashrc
+%config(noreplace) %{_sysconfdir}/firefox/pref/99-chromaos-vaapi.js
+%config(noreplace) %{_sysconfdir}/environment.d/60-chromaos-browser.conf
+%dir %{_sharedstatedir}/flatpak
+%dir %{_sharedstatedir}/flatpak/overrides
+%config(noreplace) %{_sharedstatedir}/flatpak/overrides/global

@@ -11,6 +11,8 @@
 #include <va/va_drmcommon.h>
 #include <va/va_dec_vp9.h>
 #include <va/va_dec_hevc.h>
+#include <va/va_vpp.h>
+#include <va/va_backend_vpp.h>
 #include <va/va_enc_h264.h>
 #include <va/va_enc_hevc.h>
 
@@ -129,6 +131,7 @@ typedef struct iris_context {
     uint32_t width;
     uint32_t height;
     bool is_encode;
+    bool is_vpp;
     uint32_t v4l2_fourcc;
 
     int vfd;
@@ -282,5 +285,19 @@ VAStatus iris_dec_sync_surface(
 void iris_enc_destroy(iris_driver_data_t *d, iris_context_t *c);
 VAStatus iris_enc_end_picture(
     iris_driver_data_t *d, iris_context_t *c, iris_surface_t *src);
+
+/* vpp.c */
+VAStatus iris_QueryVideoProcFilters(
+    VADriverContextP ctx, VAContextID context,
+    VAProcFilterType *filters, unsigned int *num_filters);
+VAStatus iris_QueryVideoProcFilterCaps(
+    VADriverContextP ctx, VAContextID context,
+    VAProcFilterType type, void *filter_caps, unsigned int *num_filter_caps);
+VAStatus iris_QueryVideoProcPipelineCaps(
+    VADriverContextP ctx, VAContextID context,
+    VABufferID *filters, unsigned int num_filters,
+    VAProcPipelineCaps *pipeline_caps);
+VAStatus iris_vpp_end_picture(
+    iris_driver_data_t *d, iris_context_t *c, iris_surface_t *dst);
 
 #endif /* IRIS_VA_H */

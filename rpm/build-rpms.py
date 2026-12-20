@@ -61,14 +61,15 @@ def ensure_rpmbuilder_rootfs(work_dir: pathlib.Path, release: str) -> pathlib.Pa
 def ensure_aarch64_cc_builder(work_dir: pathlib.Path, release: str) -> pathlib.Path:
     """Native aarch64 C/Meson builder rootfs (under QEMU when host is x86_64)."""
     builder = work_dir / f"rpmbuilder-cc-f{release}-aarch64"
-    marker = builder / ".chromaos-cc-ready"
-    if marker.is_file():
+    use_qemu = (host_builder_arch() != "aarch64")
+    marker = builder / ".chromaos-cc-v2-ready"
+    if marker.is_file() and (not use_qemu or (builder / "usr" / "bin" / "bsdtar").is_file()):
         return builder
 
-    use_qemu = (host_builder_arch() != "aarch64")
-    oci = download_container_base(work_dir / "downloads", release=release, arch="aarch64")
-    extract_oci_rootfs(oci, builder)
-    configure_fedora_mirror_repos(builder)
+    if not (builder / ".chromaos-cc-ready").is_file():
+        oci = download_container_base(work_dir / "downloads", release=release, arch="aarch64")
+        extract_oci_rootfs(oci, builder)
+        configure_fedora_mirror_repos(builder)
     with chroot_mounts(builder, with_qemu=use_qemu):
         chroot_exec(
             builder,
@@ -83,7 +84,17 @@ def ensure_aarch64_cc_builder(work_dir: pathlib.Path, release: str) -> pathlib.P
                 "ninja-build",
                 "libva-devel",
                 "libdrm-devel",
+                "glib2-devel",
+                "libqrtr-glib-devel",
+                "libqmi-devel",
+                "protobuf-c-devel",
+                "protobuf-c-compiler",
+                "protobuf-compiler",
+                "libgudev-devel",
+                "polkit-devel",
+                "systemd-devel",
                 "tar",
+                "bsdtar",
                 "gzip",
             ],
         )
@@ -249,9 +260,38 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
         d.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sources_dir / "vaapi-iris.tar.gz", cc_top / "SOURCES" / "vaapi-iris.tar.gz")
     shutil.copy2(sources_dir / "50-chromaos-vaapi.conf", cc_top / "SOURCES" / "50-chromaos-vaapi.conf")
-    shutil.copy2(specs_dir / "chromaos-vaapi-iris.spec", cc_top / "SPECS" / "chromaos-vaapi-iris.spec")
+    shutil.copy2(REPO_ROOT / "rpm" / "sources" / "libssc-0.4.4.tar.gz", cc_top / "SOURCES" / "libssc-0.4.4.tar.gz")
+    shutil.copy2(REPO_ROOT / "rpm" / "sources" / "iio-sensor-proxy-3.9.tar.gz", cc_top / "SOURCES" / "iio-sensor-proxy-3.9.tar.gz")
+    shutil.copy2(REPO_ROOT / "rpm" / "sources" / "hexagonrpc-0.5.0.tar.gz", cc_top / "SOURCES" / "hexagonrpc-0.5.0.tar.gz")
+    shutil.copy2(REPO_ROOT / "rpm" / "sources" / "hexagonrpc-0.5.0-overlay-odm.patch", cc_top / "SOURCES" / "hexagonrpc-0.5.0-overlay-odm.patch")
+    for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec", "chromaos-iio-sensor-proxy.spec"):
+        shutil.copy2(specs_dir / cc_spec, cc_top / "SPECS" / cc_spec)
 
-    with chroot_mounts(cc_builder, with_qemu=(host_builder_arch() != "aarch64")):
+    use_qemu = (host_builder_arch() != "aarch64")
+    # GNU tar >= 1.35 calls openat2(), which older qemu-aarch64-static rejects with ENOSYS
+    tar_def = ["--define", "__tar /usr/bin/bsdtar"] if use_qemu else []
+
+    with chroot_mounts(cc_builder, with_qemu=use_qemu):
+        for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec"):
+            chroot_exec(
+                cc_builder,
+                [
+                    "rpmbuild",
+                    "-bb",
+                    "--target=aarch64",
+                    "--define", "_topdir /root/rpmbuild",
+                    *tar_def,
+                    f"/root/rpmbuild/SPECS/{cc_spec}",
+                ],
+            )
+        chroot_exec(
+            cc_builder,
+            [
+                "bash",
+                "-c",
+                "rpm -Uvh --force --nosignature /root/rpmbuild/RPMS/aarch64/chromaos-libssc-*.rpm",
+            ],
+        )
         chroot_exec(
             cc_builder,
             [
@@ -259,7 +299,8 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
                 "-bb",
                 "--target=aarch64",
                 "--define", "_topdir /root/rpmbuild",
-                "/root/rpmbuild/SPECS/chromaos-vaapi-iris.spec",
+                *tar_def,
+                "/root/rpmbuild/SPECS/chromaos-iio-sensor-proxy.spec",
             ],
         )
 

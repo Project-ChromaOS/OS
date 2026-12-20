@@ -3,14 +3,42 @@ set -u
 
 case "${1:-}" in
   pre)
-    nmcli radio wifi off >/dev/null 2>&1 || true
-    sleep 0.2
-    modprobe -r qrtr_mhi ath12k_wifi7 ath12k >/dev/null 2>&1 || true
+    # Disable root port PME wakeup so dw_pcie clears skip_pwrctrl_off and
+    # cycles wcn7860 pwrseq cleanly across s2idle, then remove before unload.
+    for wp in /sys/bus/pci/devices/0000:00:00.0/power/wakeup; do
+      [ -w "$wp" ] && printf 'disabled\n' > "$wp" 2>/dev/null || true
+    done
+    for iface in /sys/class/net/wl*; do
+      [ -e "$iface" ] && ip link set dev "${iface##*/}" down >/dev/null 2>&1 || true
+    done
+    for dev in /sys/bus/pci/devices/0000:01:00.0; do
+      [ -e "${dev}/remove" ] && printf '1\n' > "${dev}/remove" 2>/dev/null || true
+    done
+    modprobe -r qrtr_mhi ath12k_wifi7 ath12k mhi >/dev/null 2>&1 || true
     ;;
   post)
-    modprobe ath12k_wifi7 >/dev/null 2>&1 || true
+    if [ -w /sys/bus/pci/rescan ]; then
+      printf '1\n' > /sys/bus/pci/rescan 2>/dev/null || true
+    fi
+    sleep 1
+    if [ -d /sys/bus/pci/devices/0000:01:00.0 ] && [ ! -e /sys/bus/pci/devices/0000:01:00.0/driver ]; then
+      modprobe -q ath12k_wifi7 >/dev/null 2>&1 || true
+    fi
     modprobe -q qrtr_mhi >/dev/null 2>&1 || true
-    nmcli radio wifi on >/dev/null 2>&1 || true
+    i=0
+    while [ "$i" -lt 200 ]; do
+      for iface in /sys/class/net/wl*; do
+        if [ -e "$iface" ]; then
+          sleep 1
+          if command -v nmcli >/dev/null 2>&1; then
+            nmcli radio wifi on >/dev/null 2>&1 || true
+          fi
+          exit 0
+        fi
+      done
+      i=$((i + 1))
+      sleep 0.1
+    done
     ;;
 esac
 

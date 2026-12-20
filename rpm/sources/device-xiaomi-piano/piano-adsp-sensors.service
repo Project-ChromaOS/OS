@@ -1,0 +1,14 @@
+[Unit]
+Description=Xiaomi Pad 8 Pro ADSP Sensor FastRPC Daemon (hexagonrpcd)
+After=local-fs.target systemd-udevd.service
+Before=iio-sensor-proxy.service
+ConditionPathExists=/dev/fastrpc-adsp-secure
+
+[Service]
+Type=simple
+StateDirectory=hexagonrpcd
+ExecStart=/usr/libexec/chromaos/piano-adsp-sensors
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

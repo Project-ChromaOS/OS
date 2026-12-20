@@ -5,7 +5,7 @@ Version:        1.0
 Release:        3%{?dist}
 Summary:        ChromaOS touchscreen Wayland out-of-box setup wizard and DE installer
 License:        MIT
-URL:            https://github.com/Project-ChromaOS/chromaos-fedora
+URL:            https://github.com/Project-ChromaOS/OS
 BuildArch:      noarch
 
 Source0:        chromaos-firstboot.service

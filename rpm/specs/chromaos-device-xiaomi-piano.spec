@@ -3,7 +3,7 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        3%{?dist}
+Release:        8%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
 License:        MIT
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
@@ -34,6 +34,11 @@ Source21:       s5kjn1.yaml
 Source22:       ov32d40.yaml
 Source23:       piano-backlight-floor
 Source24:       piano-backlight-floor.service
+Source25:       piano-wifi-mac
+Source26:       piano-wifi-mac.service
+Source27:       piano-adsp-sensors
+Source28:       piano-adsp-sensors.service
+Source29:       81-chromaos-piano-sensors.rules
 
 AutoReqProv:    no
 Requires:       systemd
@@ -41,6 +46,7 @@ Requires:       alsa-ucm
 Requires:       kmod
 Requires:       bluez
 Requires:       util-linux
+Requires:       chromaos-hexagonrpc
 
 %description
 Hardware enablement package for Xiaomi Pad 8 Pro (piano / Qualcomm SM8750)
@@ -59,6 +65,8 @@ install -Dpm 0755 %{SOURCE5} %{buildroot}%{_libexecdir}/chromaos/piano-perf-tune
 install -Dpm 0755 %{SOURCE15} %{buildroot}%{_libexecdir}/chromaos/piano-rtc-sync
 install -Dpm 0755 %{SOURCE17} %{buildroot}%{_libexecdir}/chromaos/piano-bt-addr
 install -Dpm 0755 %{SOURCE23} %{buildroot}%{_libexecdir}/chromaos/piano-backlight-floor
+install -Dpm 0755 %{SOURCE25} %{buildroot}%{_libexecdir}/chromaos/piano-wifi-mac
+install -Dpm 0755 %{SOURCE27} %{buildroot}%{_libexecdir}/chromaos/piano-adsp-sensors
 install -Dpm 0755 %{SOURCE20} %{buildroot}%{_prefix}/lib/systemd/system-sleep/chromaos-wifi-sleep
 
 install -Dpm 0644 %{SOURCE6}  %{buildroot}%{_unitdir}/piano-early-drm.service
@@ -69,9 +77,12 @@ install -Dpm 0644 %{SOURCE10} %{buildroot}%{_unitdir}/zikway-xbox-remap.service
 install -Dpm 0644 %{SOURCE16} %{buildroot}%{_unitdir}/piano-rtc-sync.service
 install -Dpm 0644 %{SOURCE18} %{buildroot}%{_unitdir}/piano-bt-addr.service
 install -Dpm 0644 %{SOURCE24} %{buildroot}%{_unitdir}/piano-backlight-floor.service
+install -Dpm 0644 %{SOURCE26} %{buildroot}%{_unitdir}/piano-wifi-mac.service
+install -Dpm 0644 %{SOURCE28} %{buildroot}%{_unitdir}/piano-adsp-sensors.service
 
 install -Dpm 0644 %{SOURCE11} %{buildroot}%{_modulesloaddir}/chromaos-piano.conf
 install -Dpm 0644 %{SOURCE12} %{buildroot}%{_udevrulesdir}/60-chromaos-piano.rules
+install -Dpm 0644 %{SOURCE29} %{buildroot}%{_udevrulesdir}/81-chromaos-piano-sensors.rules
 install -Dpm 0644 %{SOURCE13} %{buildroot}%{_sysctldir}/99-chromaos-netbuf.conf
 install -Dpm 0644 %{SOURCE19} %{buildroot}%{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf
 install -Dpm 0644 %{SOURCE21} %{buildroot}%{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
@@ -81,11 +92,11 @@ mkdir -p %{buildroot}%{_datadir}/alsa
 tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
 
 %post
-%systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+%systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
 systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/dev/null 2>&1 || true
 
 %preun
-%systemd_preun piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+%systemd_preun piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
 
 %postun
 %systemd_postun_with_restart piano-touchd.service zikway-xbox-remap.service
@@ -102,11 +113,14 @@ systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/de
 %{_unitdir}/zikway-xbox-remap.service
 %{_unitdir}/piano-rtc-sync.service
 %{_unitdir}/piano-bt-addr.service
+%{_unitdir}/piano-wifi-mac.service
+%{_unitdir}/piano-adsp-sensors.service
 %{_unitdir}/piano-backlight-floor.service
 %{_prefix}/lib/systemd/system-sleep/chromaos-wifi-sleep
 %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf
 %{_modulesloaddir}/chromaos-piano.conf
 %{_udevrulesdir}/60-chromaos-piano.rules
+%{_udevrulesdir}/81-chromaos-piano-sensors.rules
 %{_sysctldir}/99-chromaos-netbuf.conf
 %{_datadir}/alsa/
 %{_datadir}/libcamera/ipa/simple/s5kjn1.yaml

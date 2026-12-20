@@ -2,13 +2,13 @@
 %global __strip /bin/true
 %undefine _missing_build_ids_terminate_build
 
-%{!?kver: %global kver 7.4.0-rc6-piano-fydeos}
+%{!?kver: %global kver 7.4.0-rc6-piano-chromaos}
 %{!?rpmver: %global rpmver 7.4.0~rc6}
 %{!?dtb_rel: %global dtb_rel qcom/sm8750-xiaomi-piano-desktop.dtb}
 
 Name:           kernel-chromaos
 Version:        %{rpmver}
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Near-mainline ARM64 Linux kernel and modules for ChromaOS (%{kver})
 License:        GPL-2.0-only
 URL:            https://github.com/Project-ChromaOS/linux-chromaos

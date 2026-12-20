@@ -1,0 +1,166 @@
+#!/usr/bin/sh
+set -u
+
+PERSIST_MNT="/run/chromaos/persist"
+VENDOR_MNT="/run/chromaos/vendor"
+ODM_MNT="/run/chromaos/odm"
+HFS_ROOT="/run/chromaos/hexagonfs"
+OVERLAY_DIR="/var/lib/hexagonrpcd"
+
+[ -c /dev/fastrpc-adsp-secure ] || exit 0
+
+mkdir -p "$PERSIST_MNT" "$VENDOR_MNT" "$ODM_MNT" "$OVERLAY_DIR" \
+  "${HFS_ROOT}/sensors/config" "${HFS_ROOT}/sensors/registry" \
+  "${HFS_ROOT}/sensors/registry-meta" "${HFS_ROOT}/dsp/adsp" 2>/dev/null || true
+
+if ! mountpoint -q "$PERSIST_MNT" 2>/dev/null; then
+  if [ -b /dev/disk/by-partlabel/persist ]; then
+    mount -o ro /dev/disk/by-partlabel/persist "$PERSIST_MNT" >/dev/null 2>&1 || true
+  fi
+fi
+
+# Resolve HyperOS vendor/odm partitions from super (read-only) when assets
+# are not pre-staged under /usr/share/qcom/sm8750/xiaomi/piano.
+if [ ! -d /usr/share/qcom/sm8750/xiaomi/piano/sensors/config ] && [ -b /dev/disk/by-partlabel/super ]; then
+  python3 - "$VENDOR_MNT" "$ODM_MNT" << 'PY' || true
+import os, re, struct, subprocess, sys
+
+vendor_mnt, odm_mnt = sys.argv[1], sys.argv[2]
+super_dev = "/dev/disk/by-partlabel/super"
+LP_GEOM_MAGIC = 0x616C4467
+LP_HDR_MAGIC = 0x414C5030
+
+try:
+    cmdline = open("/proc/cmdline", "r", encoding="utf-8", errors="ignore").read()
+except OSError:
+    cmdline = ""
+m = re.search(r"androidboot\.slot_suffix=([_a-zA-Z0-9]+)", cmdline)
+slot = m.group(1) if m else "_a"
+
+with open(super_dev, "rb") as f:
+    f.seek(4096)
+    geom = f.read(52)
+    if len(geom) < 52:
+        sys.exit(0)
+    magic, _, _, meta_max, meta_slots, _ = struct.unpack("<II32sIII", geom)
+    if magic != LP_GEOM_MAGIC:
+        sys.exit(0)
+
+    hdr_off = 4096 * 3
+    if slot == "_b" and meta_slots >= 2:
+        hdr_off += meta_max
+    f.seek(hdr_off)
+    hdr = f.read(128)
+    hm = struct.unpack("<I", hdr[:4])[0]
+    if hm != LP_HDR_MAGIC and slot == "_b":
+        hdr_off = 4096 * 3
+        f.seek(hdr_off)
+        hdr = f.read(128)
+        hm = struct.unpack("<I", hdr[:4])[0]
+    if hm != LP_HDR_MAGIC:
+        sys.exit(0)
+
+    hm, _, _, hdr_size, _, tables_size, _ = struct.unpack("<IHHI32sI32s", hdr[:80])
+    p_off, p_cnt, p_esize = struct.unpack("<III", hdr[80:92])
+    e_off, e_cnt, e_esize = struct.unpack("<III", hdr[92:104])
+
+    f.seek(hdr_off + hdr_size)
+    tables = f.read(tables_size)
+
+parts = {}
+for i in range(p_cnt):
+    ent = tables[p_off + i * p_esize : p_off + (i + 1) * p_esize]
+    name = ent[:36].split(b"\x00", 1)[0].decode("ascii", errors="ignore")
+    attrs, first_ext, num_ext, _ = struct.unpack("<IIII", ent[36:52])
+    if num_ext == 1 and first_ext < e_cnt:
+        e_ent = tables[e_off + first_ext * e_esize : e_off + (first_ext + 1) * e_esize]
+        n_sec, ttype, tdata, _ = struct.unpack("<QIQI", e_ent[:24])
+        if ttype == 0 and n_sec > 0:
+            parts[name] = (tdata * 512, n_sec * 512)
+
+def ensure_ro_mount(base_name, mnt):
+    if subprocess.call(["mountpoint", "-q", mnt], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        return
+    for cand in (base_name + slot, base_name + "_a", base_name + "_b", base_name):
+        if cand in parts:
+            off, sz = parts[cand]
+            subprocess.call(
+                ["mount", "-t", "erofs", "-o", f"ro,loop,offset={off},sizelimit={sz}", super_dev, mnt],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+
+ensure_ro_mount("vendor", vendor_mnt)
+ensure_ro_mount("odm", odm_mnt)
+PY
+fi
+
+# Map persist sensor registry + metadata
+rm -rf "${HFS_ROOT}/sensors/registry" "${HFS_ROOT}/sensors/registry-meta" 2>/dev/null || true
+mkdir -p "${HFS_ROOT}/sensors/registry-meta" 2>/dev/null || true
+if [ -d "${PERSIST_MNT}/sensors/registry/registry" ]; then
+  ln -s "${PERSIST_MNT}/sensors/registry/registry" "${HFS_ROOT}/sensors/registry"
+else
+  mkdir -p "${HFS_ROOT}/sensors/registry"
+fi
+[ -r "${PERSIST_MNT}/sensors/registry/sns_reg_version" ] && \
+  ln -s "${PERSIST_MNT}/sensors/registry/sns_reg_version" "${HFS_ROOT}/sensors/registry-meta/sns_reg_version"
+[ -r "${PERSIST_MNT}/sensors/registry/parsed_file_list.csv" ] && \
+  ln -s "${PERSIST_MNT}/sensors/registry/parsed_file_list.csv" "${HFS_ROOT}/sensors/registry-meta/parsed_file_list.csv"
+
+# Map sns_reg_config
+rm -f "${HFS_ROOT}/sensors/sns_reg.conf" 2>/dev/null || true
+if [ -r /usr/share/qcom/sm8750/xiaomi/piano/sensors/sns_reg.conf ]; then
+  ln -s /usr/share/qcom/sm8750/xiaomi/piano/sensors/sns_reg.conf "${HFS_ROOT}/sensors/sns_reg.conf"
+elif [ -r "${VENDOR_MNT}/etc/sensors/sns_reg_config" ]; then
+  ln -s "${VENDOR_MNT}/etc/sensors/sns_reg_config" "${HFS_ROOT}/sensors/sns_reg.conf"
+elif [ -r "${PERSIST_MNT}/sensors/registry/sns_reg_version" ]; then
+  ln -s "${PERSIST_MNT}/sensors/registry/sns_reg_version" "${HFS_ROOT}/sensors/sns_reg.conf"
+fi
+
+# Map sensor config directory (prefer pre-staged dir, else merge vendor + odm with odm winning)
+rm -rf "${HFS_ROOT}/sensors/config" 2>/dev/null || true
+if [ -d /usr/share/qcom/sm8750/xiaomi/piano/sensors/config ]; then
+  ln -s /usr/share/qcom/sm8750/xiaomi/piano/sensors/config "${HFS_ROOT}/sensors/config"
+else
+  mkdir -p "${HFS_ROOT}/sensors/config"
+  if [ -d "${VENDOR_MNT}/etc/sensors/config" ]; then
+    for f in "${VENDOR_MNT}/etc/sensors/config/"*; do
+      [ -e "$f" ] && ln -sf "$f" "${HFS_ROOT}/sensors/config/${f##*/}"
+    done
+  fi
+  if [ -d "${ODM_MNT}/etc/sensors/config" ]; then
+    for f in "${ODM_MNT}/etc/sensors/config/"*; do
+      [ -e "$f" ] && ln -sf "$f" "${HFS_ROOT}/sensors/config/${f##*/}"
+    done
+  fi
+fi
+
+# Map DSP FastRPC libraries & ACDB if provisioned
+rm -rf "${HFS_ROOT}/dsp/adsp" "${HFS_ROOT}/acdb" 2>/dev/null || true
+if [ -d /usr/share/qcom/sm8750/xiaomi/piano/dsp/adsp ]; then
+  ln -s /usr/share/qcom/sm8750/xiaomi/piano/dsp/adsp "${HFS_ROOT}/dsp/adsp"
+elif [ -d "${VENDOR_MNT}/lib/rfsa/adsp" ]; then
+  ln -s "${VENDOR_MNT}/lib/rfsa/adsp" "${HFS_ROOT}/dsp/adsp"
+elif [ -d "${VENDOR_MNT}/dsp/adsp" ]; then
+  ln -s "${VENDOR_MNT}/dsp/adsp" "${HFS_ROOT}/dsp/adsp"
+fi
+if [ -d /usr/share/qcom/sm8750/xiaomi/piano/acdb ]; then
+  ln -s /usr/share/qcom/sm8750/xiaomi/piano/acdb "${HFS_ROOT}/acdb"
+elif [ -d "${VENDOR_MNT}/etc/acdbdata" ]; then
+  ln -s "${VENDOR_MNT}/etc/acdbdata" "${HFS_ROOT}/acdb"
+fi
+
+rm -rf "${HFS_ROOT}/socinfo" 2>/dev/null || true
+if [ -d /sys/devices/soc0 ]; then
+  ln -s /sys/devices/soc0 "${HFS_ROOT}/socinfo"
+fi
+
+# Do not attach if neither sensor config nor sns_reg.conf is available, to avoid
+# faulting the ADSP sensors protection domain on unprovisioned units.
+if [ ! -e "${HFS_ROOT}/sensors/sns_reg.conf" ] || [ ! -e "${HFS_ROOT}/sensors/config/json.lst" ]; then
+  exit 0
+fi
+
+exec /usr/bin/hexagonrpcd -f /dev/fastrpc-adsp-secure -d adsp -s -R "$HFS_ROOT" -O "$OVERLAY_DIR"

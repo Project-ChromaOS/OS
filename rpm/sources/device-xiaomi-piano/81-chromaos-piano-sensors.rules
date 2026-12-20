@@ -1,0 +1,2 @@
+# Expose Xiaomi Pad 8 Pro ADSP sensors via libssc and trigger hexagonrpcd reverse tunnel
+SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="piano-adsp-sensors.service", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-light ssc-proximity ssc-compass"

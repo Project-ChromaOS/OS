@@ -2,7 +2,7 @@
 
 Name:           chromaos-release
 Version:        45
-Release:        4%{?dist}
+Release:        6%{?dist}
 Summary:        ChromaOS 45 release identity, systemd presets, and sysctl defaults
 License:        MIT
 URL:            https://code002.xyz
@@ -61,8 +61,8 @@ if [ -f /usr/lib/os-release ]; then
          -e 's/^VARIANT=.*/VARIANT="Gaming \& Desktop"/' \
          -e 's/^VARIANT_ID=.*/VARIANT_ID=chromaos/' \
          -e 's|^HOME_URL=.*|HOME_URL="https://code002.xyz"|' \
-         -e 's|^SUPPORT_URL=.*|SUPPORT_URL="https://github.com/Project-ChromaOS/chromaos-fedora/issues"|' \
-         -e 's|^BUG_REPORT_URL=.*|BUG_REPORT_URL="https://github.com/Project-ChromaOS/chromaos-fedora/issues"|' /usr/lib/os-release || true
+         -e 's|^SUPPORT_URL=.*|SUPPORT_URL="https://github.com/Project-ChromaOS/OS/issues"|' \
+         -e 's|^BUG_REPORT_URL=.*|BUG_REPORT_URL="https://github.com/Project-ChromaOS/OS/issues"|' /usr/lib/os-release || true
   grep -q '^ID_LIKE=' /usr/lib/os-release && sed -i 's/^ID_LIKE=.*/ID_LIKE="fedora"/' /usr/lib/os-release || echo 'ID_LIKE="fedora"' >> /usr/lib/os-release
   grep -q '^LOGO=' /usr/lib/os-release || echo 'LOGO=chromaos-logo' >> /usr/lib/os-release
   grep -q '^VARIANT=' /usr/lib/os-release || echo 'VARIANT="Gaming & Desktop"' >> /usr/lib/os-release

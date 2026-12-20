@@ -38,6 +38,13 @@ def write_local_repo_file(rootfs: pathlib.Path, mount_point: str) -> pathlib.Pat
     return repo_file
 
 
+def _enable_all_install_langs(root: pathlib.Path) -> None:
+    """Keep all RPM translations (e.g. zh_CN) instead of container base's en_US-only macro."""
+    macro = root / "etc" / "rpm" / "macros.image-language-conf"
+    macro.parent.mkdir(parents=True, exist_ok=True)
+    macro.write_text("%_install_langs all\n", encoding="utf-8")
+
+
 def bootstrap_rootfs(
     board_name: str,
     desktop: str,
@@ -65,12 +72,16 @@ def bootstrap_rootfs(
         extract_oci_rootfs(oci, rootfs)
 
     configure_fedora_mirror_repos(rootfs)
+    _enable_all_install_langs(rootfs)
     local_repo_file = write_local_repo_file(rootfs, "/chromaos-repo")
 
     chromaos_pkgs = [
         "chromaos-release",
         "chromaos-desktop-config",
         "chromaos-vaapi-iris",
+        "chromaos-libssc",
+        "chromaos-hexagonrpc",
+        "chromaos-iio-sensor-proxy",
         "kernel-chromaos",
         f"chromaos-firmware-{board_name}",
         board["device_assets"]["rpm_name"],
@@ -85,6 +96,7 @@ def bootstrap_rootfs(
             oci_x86 = download_container_base(work_dir / "downloads", release=release, arch="x86_64")
             extract_oci_rootfs(oci_x86, host_dnf_root)
         configure_fedora_mirror_repos(host_dnf_root)
+        _enable_all_install_langs(host_dnf_root)
         ensure_binfmt_aarch64()
         qemu_in_target = rootfs / QEMU_AARCH64.lstrip("/")
         qemu_in_target.parent.mkdir(parents=True, exist_ok=True)
@@ -166,6 +178,8 @@ def bootstrap_rootfs(
             # Enable/disable systemd units & default target
             for unit in edition["systemd_enable"] + [
                 "piano-early-drm",
+                "piano-wifi-mac",
+                "piano-adsp-sensors",
                 "piano-touchd",
                 "piano-irq-affinity",
                 "piano-perf-tune",

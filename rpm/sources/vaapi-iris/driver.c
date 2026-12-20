@@ -113,11 +113,15 @@ static bool is_10bit_profile(VAProfile p)
 
 static uint32_t expected_rt_format(VAProfile p)
 {
+    if (p == VAProfileNone)
+        return VA_RT_FORMAT_YUV420 | VA_RT_FORMAT_YUV420_10 | VA_RT_FORMAT_RGB32;
     return is_10bit_profile(p) ? VA_RT_FORMAT_YUV420_10 : VA_RT_FORMAT_YUV420;
 }
 
 static bool profile_supported(iris_driver_data_t *d, VAProfile p)
 {
+    if (p == VAProfileNone)
+        return true;
     if (is_h264_profile(p))
         return d->has_h264_dec || d->has_h264_enc;
     if (p == VAProfileVP9Profile0 || p == VAProfileVP9Profile2)
@@ -141,6 +145,7 @@ static VAStatus iris_QueryConfigProfiles(
         VAProfileVP9Profile2,
         VAProfileHEVCMain,
         VAProfileHEVCMain10,
+        VAProfileNone,
     };
     int count = 0;
     for (size_t i = 0; i < sizeof(all_profiles) / sizeof(all_profiles[0]); i++) {
@@ -181,6 +186,10 @@ static VAStatus iris_QueryConfigEntrypoints(
         if (entrypoint_list)
             entrypoint_list[count] = VAEntrypointVLD;
         count++;
+    } else if (profile == VAProfileNone) {
+        if (entrypoint_list)
+            entrypoint_list[count] = VAEntrypointVideoProc;
+        count++;
     } else if (profile == VAProfileHEVCMain && (d->has_hevc_dec || d->has_hevc_enc)) {
         if (d->has_hevc_dec) {
             if (entrypoint_list)
@@ -215,6 +224,8 @@ static bool entrypoint_supported(iris_driver_data_t *d, VAProfile p, VAEntrypoin
             return d->has_h264_enc;
         if (p == VAProfileHEVCMain)
             return d->has_hevc_enc;
+    } else if (ep == VAEntrypointVideoProc) {
+        return p == VAProfileNone;
     }
     return false;
 }
@@ -407,6 +418,7 @@ static VAStatus iris_CreateContext(
             c->width = (uint32_t)picture_width;
             c->height = (uint32_t)picture_height;
             c->is_encode = (cfg->entrypoint == VAEntrypointEncSlice);
+            c->is_vpp = (cfg->entrypoint == VAEntrypointVideoProc);
             c->vfd = -1;
             if (is_h264_profile(cfg->profile))
                 c->v4l2_fourcc = V4L2_PIX_FMT_H264;
@@ -434,7 +446,7 @@ static VAStatus iris_DestroyContext(VADriverContextP ctx, VAContextID context)
     }
     if (c->is_encode)
         iris_enc_destroy(d, c);
-    else
+    else if (!c->is_vpp)
         iris_dec_destroy(d, c);
 
     free(c->render_bufs);
@@ -716,9 +728,13 @@ static VAStatus iris_EndPicture(VADriverContextP ctx, VAContextID context)
         return VA_STATUS_ERROR_INVALID_SURFACE;
     }
 
-    VAStatus st = c->is_encode
-        ? iris_enc_end_picture(d, c, target)
-        : iris_dec_end_picture(d, c, target);
+    VAStatus st;
+    if (c->is_vpp)
+        st = iris_vpp_end_picture(d, c, target);
+    else if (c->is_encode)
+        st = iris_enc_end_picture(d, c, target);
+    else
+        st = iris_dec_end_picture(d, c, target);
 
     c->in_picture = false;
     c->num_render_bufs = 0;
@@ -879,7 +895,7 @@ static VAStatus iris_Terminate(VADriverContextP ctx)
         if (d->contexts[i].in_use) {
             if (d->contexts[i].is_encode)
                 iris_enc_destroy(d, &d->contexts[i]);
-            else
+            else if (!d->contexts[i].is_vpp)
                 iris_dec_destroy(d, &d->contexts[i]);
             free(d->contexts[i].render_bufs);
         }
@@ -952,7 +968,7 @@ VAStatus __vaDriverInit_1_24(VADriverContextP ctx)
     ctx->max_profiles = 16;
     ctx->max_entrypoints = 4;
     ctx->max_attributes = 16;
-    ctx->max_image_formats = 4;
+    ctx->max_image_formats = 8;
     ctx->max_subpic_formats = 1;
     ctx->max_display_attributes = 1;
     ctx->str_vendor = "ChromaOS Iris VA-API Driver 1.0 (Qualcomm SM8750 VPU)";
@@ -1010,6 +1026,13 @@ VAStatus __vaDriverInit_1_24(VADriverContextP ctx)
     vt->vaAcquireBufferHandle = iris_AcquireBufferHandle;
     vt->vaReleaseBufferHandle = iris_ReleaseBufferHandle;
     vt->vaExportSurfaceHandle = iris_ExportSurfaceHandle;
+
+    if (ctx->vtable_vpp) {
+        ctx->vtable_vpp->version = VA_DRIVER_VTABLE_VPP_VERSION;
+        ctx->vtable_vpp->vaQueryVideoProcFilters = iris_QueryVideoProcFilters;
+        ctx->vtable_vpp->vaQueryVideoProcFilterCaps = iris_QueryVideoProcFilterCaps;
+        ctx->vtable_vpp->vaQueryVideoProcPipelineCaps = iris_QueryVideoProcPipelineCaps;
+    }
 
     return VA_STATUS_SUCCESS;
 }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Provision factory WCN7860 Wi-Fi MAC for NetworkManager
+After=local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10
+ExecStart=/usr/libexec/chromaos/piano-wifi-mac
+
+[Install]
+WantedBy=multi-user.target
