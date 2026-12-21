@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        15.chromaos%{?dist}
+Release:        16.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,14 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Mon Dec 21 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-16.chromaos
+- Implement VK_EXT_device_generated_commands on Adreno 830 (compute dispatch,
+  graphics draw/drawCount/VB/IB/PC/IES, conditional rendering, and A830 Mesh/Task DGC)
+- Implement VK_KHR_fragment_shader_barycentric, VK_KHR_opacity_micromap, and
+  VK_EXT/NV_ray_tracing_invocation_reorder on Adreno 830
+- Complete Mesh shader derivatives, FSR, and multiview; enable storageInputOutput16,
+  independentResolve/independentResolveNone, and A830 32-wave compute limit
+
 * Mon Dec 21 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-15.chromaos
 - Implement native Adreno 830 AQE VK_EXT_mesh_shader (task/mesh, perprimitiveEXT,
   custom/auto gl_PrimitiveID, gl_Layer/ViewportIndex/CullPrimitive, indirect, queries, GPL)
