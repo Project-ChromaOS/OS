@@ -1,2 +1,4 @@
-# Expose Xiaomi Pad 8 Pro ADSP sensors via libssc and trigger hexagonrpcd reverse tunnel
-SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="piano-adsp-sensors.service", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-light ssc-proximity ssc-compass"
+# Expose Xiaomi Pad 8 Pro ADSP sensors via libssc and trigger hexagonrpcd reverse tunnel.
+# ADSP reports accelerometer in Android portrait sensor axes (+X -> top/camera edge, +Y -> left edge),
+# so rotate 90 deg CCW around +Z to match iio-sensor-proxy / DRM DSI-1 landscape coordinates.
+SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="piano-adsp-sensors.service", ENV{IIO_SENSOR_PROXY_TYPE}="ssc-accel ssc-light ssc-proximity ssc-compass", ENV{ACCEL_LOCATION}="display", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"

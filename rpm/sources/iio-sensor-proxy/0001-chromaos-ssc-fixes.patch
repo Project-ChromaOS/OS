@@ -1,0 +1,130 @@
+--- a/src/drv-ssc-accel.c	2026-03-03 03:19:51.000000000 +0800
++++ b/src/drv-ssc-accel.c	2026-12-20 21:19:25.074157522 +0800
+@@ -13,6 +13,7 @@
+ #include <unistd.h>
+ #include <string.h>
+ #include <errno.h>
++#include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <gio/gio.h>
+@@ -63,9 +64,9 @@
+ 	if (!apply_mount_matrix (drv_data->mount_matrix, &tmp))
+ 		g_warning ("Could not apply mount matrix");
+ 
+-	readings.accel_x = tmp.x;
+-	readings.accel_y = tmp.y;
+-	readings.accel_z = tmp.z;
++	readings.accel_x = (int) lroundf (tmp.x * 1000.0f);
++	readings.accel_y = (int) lroundf (tmp.y * 1000.0f);
++	readings.accel_z = (int) lroundf (tmp.z * 1000.0f);
+ 	copy_accel_scale (&readings.scale, drv_data->scale);
+ 
+ 	sensor_device->callback_func (sensor_device, (gpointer) &readings, sensor_device->user_data);
+@@ -93,7 +94,7 @@
+ 	/* Setup accel attributes */
+ 	drv_data->mount_matrix = setup_mount_matrix (device);
+ 	drv_data->location = setup_accel_location (device);
+-	set_accel_scale (&drv_data->scale, 1.0);
++	set_accel_scale (&drv_data->scale, 0.001);
+ 
+ 	return sensor_device;
+ }
+--- a/src/iio-sensor-proxy.c	2026-03-03 03:19:51.000000000 +0800
++++ b/src/iio-sensor-proxy.c	2026-12-20 21:19:25.074476081 +0800
+@@ -51,6 +51,7 @@
+ 
+ 	GPtrArray         *sensor_startup_dbus_invocations_delayed[NUM_SENSOR_TYPES];
+ 	gboolean           sensor_startup_dbus_event_delayed[NUM_SENSOR_TYPES];
++	gboolean           sensors_initialized;
+ 
+ 	/* Accelerometer */
+ 	OrientationUp previous_orientation;
+@@ -423,7 +424,7 @@
+ 
+ 	g_hash_table_remove (ht, sender);
+ 
+-	if (driver_type_exists (data, driver_type) &&
++	if (DEVICE_FOR_TYPE(driver_type) != NULL &&
+ 	    g_hash_table_size (ht) == 0) {
+ 		SensorDevice *sensor_device = DEVICE_FOR_TYPE(driver_type);
+ 		driver_set_polling (sensor_device, FALSE);
+@@ -522,7 +523,14 @@
+ 							   NULL);
+ 		g_hash_table_insert (ht, g_strdup (sender), GUINT_TO_POINTER (watch_id));
+ 
+-		if (driver_type_exists (data, driver_type)) {
++		if (!data->sensors_initialized ||
++		    (driver_type_exists (data, driver_type) && DEVICE_FOR_TYPE(driver_type) == NULL)) {
++			/* Sensor discovery/opening (e.g. libssc QMI/QRTR init) can pump the
++			 * GLib main context while Claim*() arrives; defer until name_acquired_handler
++			 * finishes opening devices and starts polling. */
++			g_ptr_array_add (data->sensor_startup_dbus_invocations_delayed[driver_type],
++					 invocation);
++		} else if (driver_type_exists (data, driver_type)) {
+ 			SensorDevice *sensor_device = DEVICE_FOR_TYPE(driver_type);
+ 
+ 			/* No other clients for this sensor? Start it */
+@@ -742,8 +750,10 @@
+ 	/* Initialize DBus clients hash table before DBus is fully exposed */
+ 	data->client = g_udev_client_new (subsystems);
+ 
+-	for (guint i = 0; i < NUM_SENSOR_TYPES; i++)
++	for (guint i = 0; i < NUM_SENSOR_TYPES; i++) {
+ 		data->clients[i] = create_clients_hash_table ();
++		data->sensor_startup_dbus_invocations_delayed[i] = g_ptr_array_new ();
++	}
+ 
+ 	data->connection = g_object_ref (connection);
+ }
+@@ -763,24 +773,37 @@
+ 			  G_CALLBACK (sensor_changes), data);
+ 
+ 	for (i = 0; i < NUM_SENSOR_TYPES; i++) {
+-		SensorDevice *sensor_device;
+-
+-		data->sensor_startup_dbus_invocations_delayed[i] = g_ptr_array_new ();
+-
+-		if (!driver_type_exists (data, i))
+-			continue;
++		SensorDevice *sensor_device = NULL;
+ 
+-		sensor_device = driver_open (DRIVER_FOR_TYPE(i), UDEV_DEVICE_FOR_TYPE(i),
+-					     driver_type_to_callback_func (data->drivers[i]->type), data);
+-		if (!sensor_device) {
+-			DRIVER_FOR_TYPE(i) = NULL;
+-			g_clear_object (&UDEV_DEVICE_FOR_TYPE(i));
+-			continue;
++		if (driver_type_exists (data, i)) {
++			sensor_device = driver_open (DRIVER_FOR_TYPE(i), UDEV_DEVICE_FOR_TYPE(i),
++						     driver_type_to_callback_func (data->drivers[i]->type), data);
++			if (!sensor_device) {
++				DRIVER_FOR_TYPE(i) = NULL;
++				g_clear_object (&UDEV_DEVICE_FOR_TYPE(i));
++			} else {
++				DEVICE_FOR_TYPE(i) = sensor_device;
++			}
+ 		}
+ 
+-		DEVICE_FOR_TYPE(i) = sensor_device;
++		if (DEVICE_FOR_TYPE(i) != NULL) {
++			if (g_hash_table_size (data->clients[i]) > 0) {
++				data->sensor_startup_dbus_event_delayed[i] = TRUE;
++				driver_set_polling (DEVICE_FOR_TYPE(i), TRUE);
++			}
++		} else if (data->sensor_startup_dbus_invocations_delayed[i]->len > 0) {
++			g_autofree GDBusMethodInvocation **invocations = NULL;
++			size_t n_invocations, j;
++
++			invocations = (GDBusMethodInvocation **) g_ptr_array_steal (
++				data->sensor_startup_dbus_invocations_delayed[i], &n_invocations);
++			for (j = 0; j < n_invocations; j++)
++				g_dbus_method_invocation_return_value (invocations[j], NULL);
++		}
+ 	}
+ 
++	data->sensors_initialized = TRUE;
++
+ 	if (!any_sensors_left (data))
+ 		goto bail;
+ 

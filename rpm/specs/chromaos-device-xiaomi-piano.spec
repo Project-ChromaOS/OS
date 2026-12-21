@@ -3,7 +3,7 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
 License:        MIT
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
@@ -111,6 +111,7 @@ tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
 %post
 %systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
 systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/dev/null 2>&1 || true
+udevadm control --reload-rules >/dev/null 2>&1 || true
 %{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
 
 %triggerin -- tuned-ppd

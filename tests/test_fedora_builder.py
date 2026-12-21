@@ -80,6 +80,11 @@ class TestFedoraBuilder(unittest.TestCase):
             p = piano / name
             self.assertTrue(p.is_file(), f"Missing piano source: {p}")
             self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
+        sensors_rule = (piano / "81-chromaos-piano-sensors.rules").read_text(encoding="utf-8")
+        self.assertIn('ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"', sensors_rule)
+        isp_patch = REPO_ROOT / "rpm" / "sources" / "iio-sensor-proxy" / "0001-chromaos-ssc-fixes.patch"
+        self.assertTrue(isp_patch.is_file(), f"Missing iio-sensor-proxy patch: {isp_patch}")
+        self.assertNotIn(b"\r\n", isp_patch.read_bytes(), f"CRLF line ending in {isp_patch}")
 
     def test_bls_entry_loopback_and_raw(self) -> None:
         board = common.load_board("xiaomi-piano")

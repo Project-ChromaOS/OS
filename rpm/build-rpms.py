@@ -392,6 +392,10 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     shutil.copy2(sources_dir / "50-chromaos-vaapi.conf", cc_top / "SOURCES" / "50-chromaos-vaapi.conf")
     shutil.copy2(REPO_ROOT / "rpm" / "sources" / "libssc-0.4.4.tar.gz", cc_top / "SOURCES" / "libssc-0.4.4.tar.gz")
     shutil.copy2(REPO_ROOT / "rpm" / "sources" / "iio-sensor-proxy-3.9.tar.gz", cc_top / "SOURCES" / "iio-sensor-proxy-3.9.tar.gz")
+    shutil.copy2(
+        REPO_ROOT / "rpm" / "sources" / "iio-sensor-proxy" / "0001-chromaos-ssc-fixes.patch",
+        cc_top / "SOURCES" / "0001-chromaos-ssc-fixes.patch",
+    )
     shutil.copy2(REPO_ROOT / "rpm" / "sources" / "hexagonrpc-0.5.0.tar.gz", cc_top / "SOURCES" / "hexagonrpc-0.5.0.tar.gz")
     shutil.copy2(REPO_ROOT / "rpm" / "sources" / "hexagonrpc-0.5.0-overlay-odm.patch", cc_top / "SOURCES" / "hexagonrpc-0.5.0-overlay-odm.patch")
     for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec", "chromaos-iio-sensor-proxy.spec"):

@@ -3,13 +3,14 @@
 Name:           chromaos-iio-sensor-proxy
 Epoch:          1
 Version:        3.9
-Release:        10%{?dist}
+Release:        11%{?dist}
 Summary:        IIO and Qualcomm ADSP (libssc) sensor proxy for ChromaOS
 License:        GPL-3.0-or-later
 URL:            https://gitlab.freedesktop.org/hadess/iio-sensor-proxy
 ExclusiveArch:  aarch64
 
 Source0:        iio-sensor-proxy-%{version}.tar.gz
+Patch0:         0001-chromaos-ssc-fixes.patch
 
 BuildRequires:  gcc
 BuildRequires:  meson
@@ -34,6 +35,7 @@ sensors from both kernel IIO devices and Qualcomm ADSP Sensor Core via libssc.
 %prep
 %setup -T -c -n iio-sensor-proxy-%{version}
 python3 -c "import os, shutil, tarfile; d = 'iio-sensor-proxy-%{version}'; tarfile.open('%{SOURCE0}').extractall('.'); [shutil.move(os.path.join(d, p), p) for p in os.listdir(d)]; os.rmdir(d)"
+%patch -P0 -p1
 
 %build
 %meson -Dssc-support=enabled -Dtests=false -Dgtk-tests=false -Dgtk_doc=false -Dudevrulesdir=%{_udevrulesdir} -Dsystemdsystemunitdir=%{_unitdir}
