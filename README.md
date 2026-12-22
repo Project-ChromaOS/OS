@@ -53,6 +53,10 @@ Default login credentials in freshly built images (`boards/xiaomi-piano.yaml`):
 - User: `chroma` (password: `chromaos`, `wheel` sudo enabled)
 - Root: `root` (password: `chromaos`)
 
+## Sponsors
+
+Special thanks to [**Jtti**](https://www.jtti.cc) for generously sponsoring the Hong Kong cloud server infrastructure powering the official ChromaOS 45 DNF package repositories ([`repo.code002.xyz`](https://repo.code002.xyz)).
+
 ## Community
 
 - **Website**: [https://code002.xyz](https://code002.xyz)
