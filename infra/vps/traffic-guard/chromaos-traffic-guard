@@ -24,7 +24,7 @@ def load_config(path: pathlib.Path) -> dict[str, str]:
         "THROTTLE_GB": "900",
         "STOP_GB": "960",
         "NORMAL_LIMIT_RATE_AFTER": "2m",
-        "NORMAL_LIMIT_RATE": "25m",
+        "NORMAL_LIMIT_RATE": "1220k",
         "THROTTLE_LIMIT_RATE": "512k",
     }
     if not path.is_file():

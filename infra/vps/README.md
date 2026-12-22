@@ -30,7 +30,7 @@ Or pass `--enable-tls` directly if DNS is already pointed before running `setup-
 
 What the setup configures:
 - `1 GiB` `/swapfile` + TCP BBR + `fq` qdisc + `vm.swappiness=10`
-- `nginx` static server at `/srv/chromaos-repo/public` (`sendfile`, `http2`, `open_file_cache` disabled on mutable `repomd.xml*`, `gzip off` for `.rpm`/`.zst`, `GET|HEAD` only, `limit_conn 12`, `limit_rate 25m` after `2m`, `no-cache` on `repomd.xml`)
+- `nginx` static server at `/srv/chromaos-repo/public` (`sendfile`, `http2`, `open_file_cache` disabled on mutable `repomd.xml*`, `gzip off` for `.rpm`/`.zst`, `GET|HEAD` only, `limit_conn 12`, `limit_rate 1220k` (~10 Mbps) after `2m`, `no-cache` on `repomd.xml`)
 - Dedicated non-root `chromaos-repo` deploy account for atomic `rsync` pushes
 - `vnstat` + `chromaos-traffic-guard.timer` (checks every 10 min; warns at `800 GB`, throttles `.rpm` to `512k` at `900 GB`, stops `.rpm` downloads with `503` at `960 GB`)
 - `ufw` (`22`, `80`, `443`) + `fail2ban` (`sshd`)
