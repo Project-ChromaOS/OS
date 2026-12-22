@@ -1,7 +1,7 @@
 # ChromaOS (Fedora 45 ARM64 Edition)
 
 [![CI](https://github.com/Project-ChromaOS/OS/actions/workflows/ci.yml/badge.svg)](https://github.com/Project-ChromaOS/OS/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 ![Base: Fedora 45](https://img.shields.io/badge/Base-Fedora%2045%20aarch64-51A2DA)
 
 **ChromaOS 45** is an independent, true ARM64 Linux distribution built on **Fedora 45** (`dnf5` + RPM), utilizing Project ChromaOS's near-mainline `Linux 7.4` kernel, non-destructive `UEFI-ChromaOS` (`Mu-Silicium` + Visor) dual-boot, and modular hardware RPM packages for unlocked Android tablets and smartphones.

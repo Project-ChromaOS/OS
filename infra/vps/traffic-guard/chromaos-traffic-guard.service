@@ -1,0 +1,7 @@
+[Unit]
+Description=ChromaOS VPS Monthly Traffic Quota Guard
+After=network.target vnstat.service nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/chromaos-traffic-guard

@@ -1,0 +1,14 @@
+# Network interface for vnstat monitoring ("auto" picks default route NIC)
+IFACE="auto"
+
+# "total" = rx + tx (safest for bidirectional billing); "tx" = outbound only
+TRAFFIC_MODE="total"
+
+# Monthly decimal GB thresholds against 1 TB (1000 GB) sponsor quota
+WARN_GB="800"
+THROTTLE_GB="900"
+STOP_GB="960"
+
+NORMAL_LIMIT_RATE_AFTER="2m"
+NORMAL_LIMIT_RATE="25m"
+THROTTLE_LIMIT_RATE="512k"

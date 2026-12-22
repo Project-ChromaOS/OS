@@ -6,6 +6,7 @@ import importlib.util
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -16,6 +17,7 @@ def load_mod(name: str, path: pathlib.Path):
     spec = importlib.util.spec_from_file_location(name, str(path))
     mod = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -24,6 +26,7 @@ common = load_mod("common", REPO_ROOT / "tools" / "common.py")
 validate_board = load_mod("validate_board", REPO_ROOT / "tools" / "validate-board.py")
 pack_image = load_mod("pack_image", REPO_ROOT / "tools" / "pack-image.py")
 build_rpms = load_mod("build_rpms", REPO_ROOT / "rpm" / "build-rpms.py")
+publish_repo = load_mod("publish_repo", REPO_ROOT / "tools" / "publish-repo.py")
 
 
 class TestFedoraBuilder(unittest.TestCase):
@@ -146,6 +149,94 @@ class TestFedoraBuilder(unittest.TestCase):
             )
             self.assertTrue(out.is_file())
             self.assertGreater(out.stat().st_size, 10_000)
+
+    def test_vps_infra_and_publish_repo(self) -> None:
+        vps_root = REPO_ROOT / "infra" / "vps"
+        required = (
+            "README.md",
+            "setup-debian13-repo.sh",
+            "sysctl/99-chromaos-repo.conf",
+            "nginx/chromaos-limits.conf",
+            "nginx/chromaos-throttle-normal.conf",
+            "nginx/chromaos-repo.conf.template",
+            "traffic-guard/chromaos-traffic-guard",
+            "traffic-guard/chromaos-traffic-guard.default",
+            "traffic-guard/chromaos-traffic-guard.service",
+            "traffic-guard/chromaos-traffic-guard.timer",
+        )
+        for rel in required:
+            p = vps_root / rel
+            self.assertTrue(p.is_file(), f"Missing VPS infra file: {p}")
+            self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
+
+        for p in (
+            REPO_ROOT / "tools" / "publish-repo.py",
+            REPO_ROOT / "rpm" / "sources" / "chromaos-release" / "chromaos.repo",
+            REPO_ROOT / "rpm" / "sources" / "chromaos-release" / "RPM-GPG-KEY-chromaos",
+            REPO_ROOT / "rpm" / "sources" / "device-xiaomi-piano" / "chromaos-xiaomi-piano.repo",
+        ):
+            self.assertTrue(p.is_file(), f"Missing repo tooling/config file: {p}")
+            self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
+
+        main_repo = (REPO_ROOT / "rpm" / "sources" / "chromaos-release" / "chromaos.repo").read_text(encoding="utf-8")
+        self.assertIn("https://repo.code002.xyz/rpm/$releasever/$basearch/", main_repo)
+        self.assertIn("enabled=1", main_repo)
+        self.assertIn("gpgcheck=1", main_repo)
+        self.assertIn("repo_gpgcheck=0", main_repo)
+        self.assertIn("gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-chromaos", main_repo)
+
+        board_repo = (
+            REPO_ROOT / "rpm" / "sources" / "device-xiaomi-piano" / "chromaos-xiaomi-piano.repo"
+        ).read_text(encoding="utf-8")
+        self.assertIn("https://repo.code002.xyz/rpm/$releasever/boards/xiaomi-piano/$basearch/", board_repo)
+        self.assertIn("enabled=1", board_repo)
+        self.assertIn("gpgcheck=1", board_repo)
+        self.assertIn("repo_gpgcheck=0", board_repo)
+        self.assertIn("gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-chromaos", board_repo)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = pathlib.Path(tmp)
+            candidates = [
+                tdir / "kernel-chromaos-7.4.0~rc6-1.fc45.aarch64.rpm",
+                tdir / "kernel-chromaos-7.4.0~rc6-2.fc45.aarch64.rpm",
+                tdir / "kernel-chromaos-7.4.0-1.fc45.aarch64.rpm",
+                tdir / "kernel-chromaos-7.4.0-2.fc45.aarch64.rpm",
+                tdir / "chromaos-firmware-xiaomi-piano-20261220-1.fc45.noarch.rpm",
+                tdir / "chromaos-device-xiaomi-piano-1.0-10.fc45.aarch64.rpm",
+                tdir / "chromaos-release-45-7.fc45.noarch.rpm",
+                tdir / "chromaos-release-45-8.fc45.noarch.rpm",
+                tdir / "chromaos-mesa-vulkan-drivers-27.0.0-15.chromaos.fc45.aarch64.rpm",
+                tdir / "chromaos-mesa-debuginfo-27.0.0-15.chromaos.fc45.aarch64.rpm",
+                tdir / "kernel-chromaos-7.4.0-2.fc45.src.rpm",
+            ]
+            for p in candidates:
+                p.write_text("", encoding="utf-8")
+
+            shared, board_pkgs = publish_repo.select_rpms(
+                candidates,
+                board="xiaomi-piano",
+                arch="aarch64",
+                keep_versions=2,
+            )
+            shared_names = [i.path.name for i in shared]
+            board_names = [i.path.name for i in board_pkgs]
+            self.assertEqual(
+                shared_names,
+                [
+                    "chromaos-mesa-vulkan-drivers-27.0.0-15.chromaos.fc45.aarch64.rpm",
+                    "chromaos-release-45-8.fc45.noarch.rpm",
+                    "chromaos-release-45-7.fc45.noarch.rpm",
+                ],
+            )
+            self.assertEqual(
+                board_names,
+                [
+                    "chromaos-device-xiaomi-piano-1.0-10.fc45.aarch64.rpm",
+                    "chromaos-firmware-xiaomi-piano-20261220-1.fc45.noarch.rpm",
+                    "kernel-chromaos-7.4.0-2.fc45.aarch64.rpm",
+                    "kernel-chromaos-7.4.0-1.fc45.aarch64.rpm",
+                ],
+            )
 
 
 if __name__ == "__main__":

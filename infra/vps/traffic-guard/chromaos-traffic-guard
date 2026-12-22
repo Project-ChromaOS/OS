@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Monitor monthly vnstat bandwidth and enforce Nginx rate/quota caps."""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import syslog
+
+CONFIG_PATH = pathlib.Path("/etc/default/chromaos-traffic-guard")
+SNIPPET_PATH = pathlib.Path("/etc/nginx/snippets/chromaos-throttle.conf")
+STATUS_PATH = pathlib.Path("/run/chromaos-traffic-guard.status.json")
+
+
+def load_config(path: pathlib.Path) -> dict[str, str]:
+    cfg = {
+        "IFACE": "auto",
+        "TRAFFIC_MODE": "total",
+        "WARN_GB": "800",
+        "THROTTLE_GB": "900",
+        "STOP_GB": "960",
+        "NORMAL_LIMIT_RATE_AFTER": "2m",
+        "NORMAL_LIMIT_RATE": "25m",
+        "THROTTLE_LIMIT_RATE": "512k",
+    }
+    if not path.is_file():
+        return cfg
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        cfg[k.strip()] = v.strip().strip('"').strip("'")
+    return cfg
+
+
+def detect_default_iface() -> str | None:
+    res = subprocess.run(
+        ["ip", "route", "show", "default"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    for line in res.stdout.splitlines():
+        parts = line.split()
+        if "dev" in parts:
+            idx = parts.index("dev")
+            if idx + 1 < len(parts):
+                return parts[idx + 1]
+    return None
+
+
+def query_monthly_bytes(iface: str) -> tuple[str, int, int]:
+    cmd = ["vnstat", "--json", "m"]
+    if iface and iface != "auto":
+        cmd.extend(["-i", iface])
+    res = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise RuntimeError(f"vnstat query failed: {res.stderr.strip() or res.returncode}")
+
+    data = json.loads(res.stdout)
+    scale = 1024 if str(data.get("jsonversion", "2")) == "1" else 1
+    interfaces = data.get("interfaces") or []
+    if not interfaces:
+        raise RuntimeError("No interfaces returned by vnstat")
+
+    target_if = None
+    if iface == "auto":
+        default_if = detect_default_iface()
+        for item in interfaces:
+            if item.get("name") == default_if:
+                target_if = item
+                break
+        if target_if is None:
+            for item in interfaces:
+                if item.get("name") != "lo":
+                    target_if = item
+                    break
+    else:
+        target_if = interfaces[0]
+
+    if target_if is None:
+        raise RuntimeError(f"Interface not found in vnstat output: {iface}")
+
+    name = str(target_if.get("name", iface))
+    now = datetime.datetime.now()
+    months = (target_if.get("traffic") or {}).get("month") or []
+    rx_bytes = 0
+    tx_bytes = 0
+    for m in months:
+        d = m.get("date") or {}
+        if d.get("year") == now.year and d.get("month") == now.month:
+            rx_bytes = int(m.get("rx", 0)) * scale
+            tx_bytes = int(m.get("tx", 0)) * scale
+            break
+    return name, rx_bytes, tx_bytes
+
+
+def apply_nginx_snippet(content: str) -> bool:
+    SNIPPET_PATH.parent.mkdir(parents=True, exist_ok=True)
+    old = SNIPPET_PATH.read_text(encoding="utf-8") if SNIPPET_PATH.is_file() else None
+    if old == content:
+        return False
+
+    tmp = SNIPPET_PATH.with_suffix(".conf.tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, SNIPPET_PATH)
+
+    chk = subprocess.run(["nginx", "-t"], check=False, capture_output=True, text=True)
+    if chk.returncode != 0:
+        if old is not None:
+            SNIPPET_PATH.write_text(old, encoding="utf-8")
+        raise RuntimeError(f"nginx -t failed after updating throttle snippet: {chk.stderr}")
+
+    subprocess.run(["systemctl", "reload", "nginx"], check=True)
+    return True
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--status", action="store_true", help="Print monthly usage summary without changing Nginx")
+    args = ap.parse_args()
+
+    cfg = load_config(CONFIG_PATH)
+    iface, rx_bytes, tx_bytes = query_monthly_bytes(cfg["IFACE"])
+    mode = cfg["TRAFFIC_MODE"].lower()
+    used_bytes = tx_bytes if mode == "tx" else (rx_bytes + tx_bytes)
+    used_gb = used_bytes / 1_000_000_000.0
+
+    warn_gb = float(cfg["WARN_GB"])
+    throttle_gb = float(cfg["THROTTLE_GB"])
+    stop_gb = float(cfg["STOP_GB"])
+
+    if used_gb >= stop_gb:
+        state = "stopped"
+        snippet = "# Monthly traffic cap reached; pausing RPM payload delivery\nreturn 503;\n"
+    elif used_gb >= throttle_gb:
+        state = "throttled"
+        snippet = (
+            f"# Soft throttle engaged ({used_gb:.2f} GB >= {throttle_gb:.0f} GB)\n"
+            f"limit_rate_after 0;\n"
+            f"limit_rate {cfg['THROTTLE_LIMIT_RATE']};\n"
+        )
+    elif used_gb >= warn_gb:
+        state = "warning"
+        snippet = (
+            f"limit_rate_after {cfg['NORMAL_LIMIT_RATE_AFTER']};\n"
+            f"limit_rate {cfg['NORMAL_LIMIT_RATE']};\n"
+        )
+    else:
+        state = "normal"
+        snippet = (
+            f"limit_rate_after {cfg['NORMAL_LIMIT_RATE_AFTER']};\n"
+            f"limit_rate {cfg['NORMAL_LIMIT_RATE']};\n"
+        )
+
+    payload = {
+        "iface": iface,
+        "mode": mode,
+        "rx_gb": round(rx_bytes / 1_000_000_000.0, 3),
+        "tx_gb": round(tx_bytes / 1_000_000_000.0, 3),
+        "counted_gb": round(used_gb, 3),
+        "warn_gb": warn_gb,
+        "throttle_gb": throttle_gb,
+        "stop_gb": stop_gb,
+        "state": state,
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+
+    if args.status:
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    STATUS_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    changed = apply_nginx_snippet(snippet)
+    if state in ("warning", "throttled", "stopped") or changed:
+        syslog.openlog("chromaos-traffic-guard", syslog.LOG_PID, syslog.LOG_DAEMON)
+        level = syslog.LOG_WARNING if state != "normal" else syslog.LOG_INFO
+        syslog.syslog(
+            level,
+            f"iface={iface} mode={mode} used={used_gb:.2f}GB state={state} nginx_reloaded={changed}",
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

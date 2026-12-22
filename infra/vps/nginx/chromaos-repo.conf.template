@@ -1,0 +1,77 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __DOMAIN__;
+
+    server_tokens off;
+    root /srv/chromaos-repo/public;
+    index index.html;
+
+    access_log /var/log/nginx/chromaos-repo.access.log;
+    error_log /var/log/nginx/chromaos-repo.error.log warn;
+
+    location ^~ /.well-known/acme-challenge/ {
+        allow all;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    location ~ /\. {
+        deny all;
+        return 404;
+    }
+
+    # Never serve stale repomd.xml or detached GPG signatures
+    location ~* /repodata/(repomd\.xml(\.(asc|key))?)$ {
+        open_file_cache off;
+        limit_conn chromaos_conn 12;
+        limit_req zone=chromaos_meta burst=30 nodelay;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # Content-hashed repository metadata payloads
+    location ~* /repodata/ {
+        limit_conn chromaos_conn 12;
+        limit_req zone=chromaos_meta burst=30 nodelay;
+        gzip off;
+        add_header Cache-Control "public, max-age=86400" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # Immutable RPM payloads: avoid wasting 1 vCPU on gzip; enforce quota guard snippet
+    location ~* \.rpm$ {
+        limit_conn chromaos_conn 12;
+        gzip off;
+        include /etc/nginx/snippets/chromaos-throttle.conf;
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /RPM-GPG-KEY-chromaos {
+        open_file_cache off;
+        add_header Cache-Control "public, max-age=3600" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location /rpm/ {
+        limit_conn chromaos_conn 12;
+        autoindex on;
+        autoindex_exact_size off;
+        autoindex_localtime off;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri $uri/ =404;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}

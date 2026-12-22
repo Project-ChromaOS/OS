@@ -3,9 +3,9 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        10%{?dist}
+Release:        13%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
-License:        MIT
+License:        LicenseRef-MITNC-1.0
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
 ExclusiveArch:  aarch64
 
@@ -47,6 +47,7 @@ Source34:       tuned-piano-balanced.conf
 Source35:       tuned-piano-balanced.sh
 Source36:       tuned-piano-performance.conf
 Source37:       tuned-piano-performance.sh
+Source38:       chromaos-xiaomi-piano.repo
 
 AutoReqProv:    no
 Requires:       systemd
@@ -104,6 +105,7 @@ install -Dpm 0644 %{SOURCE13} %{buildroot}%{_sysctldir}/99-chromaos-netbuf.conf
 install -Dpm 0644 %{SOURCE19} %{buildroot}%{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf
 install -Dpm 0644 %{SOURCE21} %{buildroot}%{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
 install -Dpm 0644 %{SOURCE22} %{buildroot}%{_datadir}/libcamera/ipa/simple/ov32d40.yaml
+install -Dpm 0644 %{SOURCE38} %{buildroot}%{_sysconfdir}/yum.repos.d/chromaos-xiaomi-piano.repo
 
 mkdir -p %{buildroot}%{_datadir}/alsa
 tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
@@ -150,3 +152,4 @@ udevadm control --reload-rules >/dev/null 2>&1 || true
 %{_prefix}/lib/tuned/profiles/piano-performance/
 %{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
 %{_datadir}/libcamera/ipa/simple/ov32d40.yaml
+%config(noreplace) %{_sysconfdir}/yum.repos.d/chromaos-xiaomi-piano.repo

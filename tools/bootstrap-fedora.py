@@ -168,6 +168,8 @@ def bootstrap_rootfs(
                     )
 
             # System configuration inside chroot
+            if (rootfs / "etc" / "pki" / "rpm-gpg" / "RPM-GPG-KEY-chromaos").is_file():
+                chroot_exec(rootfs, ["rpm", "--import", "/etc/pki/rpm-gpg/RPM-GPG-KEY-chromaos"], check=False)
             (rootfs / "etc" / "hostname").write_text(f"{hostname}\n", encoding="utf-8")
             (rootfs / "mnt" / "chroma_host").mkdir(parents=True, exist_ok=True)
             (rootfs / "etc" / "fstab").write_text(

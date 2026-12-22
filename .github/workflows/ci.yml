@@ -19,12 +19,12 @@ jobs:
 
       - name: Syntax check shell & python
         run: |
-          bash -n build.sh initramfs/build_initrd.sh
+          bash -n build.sh initramfs/build_initrd.sh infra/vps/setup-debian13-repo.sh
           sh -n rpm/sources/chromaos-firstboot/chromaos-firstboot-launch
           for f in rpm/sources/device-xiaomi-piano/piano-*; do
             [ -f "$f" ] && case "$f" in *.service) ;; *) sh -n "$f" ;; esac
           done
-          python3 -m py_compile tools/*.py rpm/*.py rpm/sources/chromaos-firstboot/*.py tests/*.py
+          python3 -m py_compile tools/*.py rpm/*.py rpm/sources/chromaos-firstboot/*.py tests/*.py infra/vps/traffic-guard/chromaos-traffic-guard
 
       - name: Validate board & edition configs
         run: |

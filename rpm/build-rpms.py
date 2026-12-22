@@ -48,6 +48,7 @@ def ensure_rpmbuilder_rootfs(work_dir: pathlib.Path, release: str) -> pathlib.Pa
                 "-y",
                 "--setopt=install_weak_deps=False",
                 "rpm-build",
+                "rpm-sign",
                 "createrepo_c",
                 "systemd-rpm-macros",
                 "tar",

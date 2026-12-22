@@ -4,7 +4,7 @@ Name:           chromaos-vaapi-iris
 Version:        1.1.0
 Release:        4%{?dist}
 Summary:        Userspace VA-API driver for Qualcomm Iris V4L2 video codec (SM8750)
-License:        MIT
+License:        LicenseRef-MITNC-1.0
 URL:            https://code002.xyz
 ExclusiveArch:  aarch64
 
