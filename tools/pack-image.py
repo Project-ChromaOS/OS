@@ -29,8 +29,11 @@ def render_bls_entry(board: dict, desktop: str, mode: str) -> str:
     dtb_name = pathlib.Path(board["kernel"]["dtb"]).name
     cmdline = list(board["boot"].get("cmdline") or ["rw", "selinux=0"])
     if mode == "loopback":
+        partlabel = board["boot"].get("partlabel")
         img_rel = board["boot"].get("image_relpath", "/chromaos/chromaos-fedora.img")
         rootpart = board["boot"].get("rootpart", 0)
+        if partlabel:
+            cmdline.append(f"chroma.partlabel={partlabel}")
         cmdline.append(f"chroma.img={img_rel}")
         cmdline.append(f"chroma.rootpart={rootpart}")
     else:
@@ -39,13 +42,18 @@ def render_bls_entry(board: dict, desktop: str, mode: str) -> str:
 
     opts = " ".join(cmdline)
     title = f"{name} (ChromaOS 45 {desktop.upper()})"
-    return (
-        f"title {title}\n"
-        f"linux /{subdir}/Image\n"
-        f"initrd /{subdir}/initrd.img\n"
-        f"devicetree /{subdir}/{dtb_name}\n"
-        f"options {opts}\n"
-    )
+    kver = board.get("kernel", {}).get("version")
+    lines = [f"title {title}"]
+    if kver:
+        lines.append(f"version {kver}")
+    lines.extend([
+        "architecture aa64",
+        f"linux /{subdir}/Image",
+        f"initrd /{subdir}/initrd.img",
+        f"devicetree /{subdir}/{dtb_name}",
+        f"options {opts}",
+    ])
+    return "\n".join(lines) + "\n"
 
 
 def populate_esp_tree(esp_dir: pathlib.Path, board: dict, desktop: str, mode: str, initrd: pathlib.Path) -> None:

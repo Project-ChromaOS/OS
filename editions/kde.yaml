@@ -30,7 +30,6 @@ packages:
   - fcitx5-configtool
   - fcitx5-qt
   - fcitx5-gtk
-  - fcitx5-autostart
   - kdeplasma-addons
   - kde-gtk-config
   - spectacle

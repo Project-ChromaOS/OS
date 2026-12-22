@@ -93,6 +93,8 @@ class TestFedoraBuilder(unittest.TestCase):
         board = common.load_board("xiaomi-piano")
         loop_txt = pack_image.render_bls_entry(board, "kde", "loopback")
         self.assertIn("ChromaOS 45 KDE", loop_txt)
+        self.assertIn("architecture aa64", loop_txt)
+        self.assertIn("chroma.partlabel=linux", loop_txt)
         self.assertIn("chroma.img=/chromaos/chromaos-fedora.img", loop_txt)
         self.assertIn("chroma.rootpart=0", loop_txt)
 

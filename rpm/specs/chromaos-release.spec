@@ -2,7 +2,7 @@
 
 Name:           chromaos-release
 Version:        45
-Release:        10%{?dist}
+Release:        11%{?dist}
 Summary:        ChromaOS 45 release identity, systemd presets, and sysctl defaults
 License:        LicenseRef-MITNC-1.0
 URL:            https://code002.xyz
@@ -53,7 +53,8 @@ ChromaOS 45 (\n \l)
 
 EOF
 
-%posttrans
+cat > %{buildroot}%{_libexecdir}/chromaos/apply-branding <<'EOF'
+#!/bin/sh
 if [ -f /usr/lib/os-release ]; then
   sed -i -e 's/^NAME=.*/NAME="ChromaOS"/' \
          -e 's/^VERSION=.*/VERSION="45"/' \
@@ -71,11 +72,23 @@ if [ -f /usr/lib/os-release ]; then
   grep -q '^VARIANT_ID=' /usr/lib/os-release || echo 'VARIANT_ID=chromaos' >> /usr/lib/os-release
 fi
 if [ -f /etc/xdg/kcm-about-distrorc ]; then
-  sed -i -e 's|^LogoPath=.*|LogoPath=/usr/share/pixmaps/chromaos-logo.png|' /etc/xdg/kcm-about-distrorc || true
+  if grep -q '^LogoPath=' /etc/xdg/kcm-about-distrorc; then
+    sed -i -e 's|^LogoPath=.*|LogoPath=/usr/share/pixmaps/chromaos-logo.png|' /etc/xdg/kcm-about-distrorc || true
+  else
+    printf 'LogoPath=/usr/share/pixmaps/chromaos-logo.png\n' >> /etc/xdg/kcm-about-distrorc || true
+  fi
 fi
+EOF
+chmod 0755 %{buildroot}%{_libexecdir}/chromaos/apply-branding
+
+%posttrans
+[ -x %{_libexecdir}/chromaos/apply-branding ] && %{_libexecdir}/chromaos/apply-branding || true
 if [ -x /usr/bin/plymouth-set-default-theme ]; then
   /usr/bin/plymouth-set-default-theme chromaos >/dev/null 2>&1 || true
 fi
+
+%triggerin -- kde-settings, fedora-release-common
+[ -x %{_libexecdir}/chromaos/apply-branding ] && %{_libexecdir}/chromaos/apply-branding || true
 
 %files
 %{_prefix}/lib/chromaos-release
@@ -87,6 +100,7 @@ fi
 %{_datadir}/icons/hicolor/512x512/apps/chromaos-logo.png
 %{_datadir}/chromaos/chromaos-ascii.txt
 %{_datadir}/plymouth/themes/chromaos/
+%{_libexecdir}/chromaos/apply-branding
 %{_libexecdir}/chromaos/chromaos-plymouth-hold
 %{_unitdir}/plymouth-quit.service.d/10-chromaos-hold.conf
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-chromaos

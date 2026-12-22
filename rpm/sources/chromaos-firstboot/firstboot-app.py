@@ -169,17 +169,18 @@ def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) 
             "XMODIFIERS=@im=fcitx\n",
             encoding="utf-8",
         )
-        if desktop == "kde":
-            (cfg_dir / "kwinrc").write_text(
-                "[Input]\nTabletMode=auto\n\n"
-                "[Wayland]\nInputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop\n"
-                "VirtualKeyboardEnabled=true\n",
-                encoding="utf-8",
-            )
-            (cfg_dir / "plasmakeyboardrc").write_text(
-                "[General]\nenabledLocales=en_US,zh_CN\npanelFillScreenWidth=true\nvibrationEnabled=true\n",
-                encoding="utf-8",
-            )
+
+    if desktop == "kde":
+        (cfg_dir / "kwinrc").write_text(
+            "[Input]\nTabletMode=auto\n\n"
+            "[Wayland]\nInputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop\n"
+            "VirtualKeyboardEnabled=true\nVirtualKeyboardMode=1\n",
+            encoding="utf-8",
+        )
+        (cfg_dir / "plasmakeyboardrc").write_text(
+            "[General]\nenabledLocales=en_US,zh_CN\npanelFillScreenWidth=true\nvibrationEnabled=true\n",
+            encoding="utf-8",
+        )
 
     for root, dirs, files in os.walk(cfg_dir):
         os.chown(root, pw.pw_uid, pw.pw_gid)
@@ -262,7 +263,9 @@ class InstallWorker(QThread):
                     pkgs.append("glibc-langpack-en")
                     opt_pkgs.append("langpacks-en")
                 if fcitx:
-                    opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-qt", "fcitx5-gtk", "fcitx5-autostart"])
+                    opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-qt", "fcitx5-gtk"])
+                    if desktop != "kde":
+                        opt_pkgs.append("fcitx5-autostart")
                 if gaming and "gaming" in editions:
                     opt_pkgs.extend(editions["gaming"].get("optional_packages", []))
 

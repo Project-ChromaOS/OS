@@ -18,6 +18,7 @@ boot:
   uefi_repo: Project-ChromaOS/UEFI-ChromaOS
   bootmgr: external
   esp_subdir: chromaos
+  partlabel: linux
   image_relpath: /chromaos/chromaos-fedora.img
   rootpart: 0
   timeout: 3
