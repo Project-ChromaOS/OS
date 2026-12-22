@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,15 @@ from common import (
     load_edition,
     run,
 )
+
+
+def kernel_rpm_version(kver: str) -> str:
+    """Extract RPM Version from kernel release, normalizing prerelease tags to '~'."""
+    m = re.match(r"^(\d+(?:\.\d+)*)(?:-(rc\d+|alpha\d*|beta\d*|pre\d*))?(?:-|$)", kver)
+    if not m:
+        raise ValueError(f"Unrecognized kernel version format: {kver}")
+    base, pre = m.group(1), m.group(2)
+    return f"{base}~{pre}" if pre else base
 
 
 def ensure_rpmbuilder_rootfs(work_dir: pathlib.Path, release: str) -> pathlib.Path:
@@ -319,7 +329,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     # Kernel assets
     k = board["kernel"]
     kver = k["version"]
-    rpm_kver = kver.split("-piano")[0].replace("-", "~")
+    rpm_kver = kernel_rpm_version(kver)
     dtb_rel = pathlib.Path(k["dtb"]).name
     shutil.copy2((REPO_ROOT / k["image"]).resolve(), sources_dir / "Image")
     shutil.copy2((REPO_ROOT / k["dtb"]).resolve(), sources_dir / "board.dtb")

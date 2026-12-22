@@ -43,7 +43,7 @@
 static int kmsg_fd = -1;
 static int quiet_console = 0;
 
-static void log_msg(const char *fmt, ...) {
+static void log_kmsg_level(int level, const char *fmt, ...) {
     char buf[512];
     va_list ap;
     int n;
@@ -58,8 +58,8 @@ static void log_msg(const char *fmt, ...) {
     buf[n + 1] = '\0';
 
     if (kmsg_fd >= 0) {
-        char kbuf[530];
-        int kn = snprintf(kbuf, sizeof(kbuf), "<6>chroma-init: %s", buf);
+        char kbuf[536];
+        int kn = snprintf(kbuf, sizeof(kbuf), "<%d>chroma-init: %s", level, buf);
         if (kn > 0) {
             ssize_t _ignored = write(kmsg_fd, kbuf, (size_t)kn);
             (void)_ignored;
@@ -69,15 +69,27 @@ static void log_msg(const char *fmt, ...) {
         fprintf(stderr, "chroma-init: %s", buf);
 }
 
+#define log_msg(...) log_kmsg_level(6, __VA_ARGS__)
+
 static void die(const char *fmt, ...) {
     char buf[512];
     va_list ap;
+    int cfd;
+
     quiet_console = 0;
+    cfd = open("/dev/console", O_WRONLY);
+    if (cfd >= 0) {
+        if (cfd != STDERR_FILENO)
+            dup2(cfd, STDERR_FILENO);
+        if (cfd > STDERR_FILENO)
+            close(cfd);
+    }
+
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    log_msg("FATAL: %s", buf);
-    log_msg("Dropping to emergency idle / console in 10s...");
+    log_kmsg_level(3, "FATAL: %s", buf);
+    log_kmsg_level(3, "Dropping to emergency idle / console in 10s...");
     sleep(10);
     if (access("/bin/sh", X_OK) == 0)
         execl("/bin/sh", "sh", NULL);
@@ -269,41 +281,6 @@ static int try_mount_host(const char *dev, const char *mp, const char *fstype) {
     return -1;
 }
 
-static int resolve_host_partition(const struct cmdline_cfg *cfg,
-                                  char *dev_out, size_t dev_sz,
-                                  char *matched_label, size_t lbl_sz) {
-    static const char *default_labels[] = {
-        "win_data", "Data", "userdata", "chroma", "linux"
-    };
-    int loops = cfg->wait_sec * 5;
-
-    for (int i = 0; i < loops; i++) {
-        if (cfg->partuuid[0]) {
-            if (find_block_by_uevent(NULL, cfg->partuuid, dev_out, dev_sz) == 0 &&
-                access(dev_out, F_OK) == 0) {
-                snprintf(matched_label, lbl_sz, "partuuid=%s", cfg->partuuid);
-                return 0;
-            }
-        } else if (cfg->partlabel[0]) {
-            if (find_block_by_uevent(cfg->partlabel, NULL, dev_out, dev_sz) == 0 &&
-                access(dev_out, F_OK) == 0) {
-                snprintf(matched_label, lbl_sz, "%s", cfg->partlabel);
-                return 0;
-            }
-        } else {
-            for (size_t k = 0; k < sizeof(default_labels) / sizeof(default_labels[0]); k++) {
-                if (find_block_by_uevent(default_labels[k], NULL, dev_out, dev_sz) == 0 &&
-                    access(dev_out, F_OK) == 0) {
-                    snprintf(matched_label, lbl_sz, "%s", default_labels[k]);
-                    return 0;
-                }
-            }
-        }
-        usleep(200000);
-    }
-    return -1;
-}
-
 static int locate_image_file(const struct cmdline_cfg *cfg, const char *mp,
                              char *img_full, size_t sz) {
     static const char *candidates[] = {
@@ -321,6 +298,105 @@ static int locate_image_file(const struct cmdline_cfg *cfg, const char *mp,
         snprintf(img_full, sz, "%s%s", mp, candidates[i]);
         if (access(img_full, R_OK) == 0)
             return 0;
+    }
+    return -1;
+}
+
+static int probe_matching_block(const struct cmdline_cfg *cfg,
+                                const char *want_partname,
+                                const char *want_partuuid,
+                                char *dev_out, size_t dev_sz,
+                                char *img_full, size_t img_sz) {
+    DIR *d = opendir("/sys/class/block");
+    struct dirent *de;
+    int saw_node = 0;
+    if (!d)
+        return -1;
+
+    while ((de = readdir(d)) != NULL) {
+        char uevent_path[320], partname[128], partuuid[128], devname[64];
+        int match = 0;
+        if (de->d_name[0] == '.')
+            continue;
+        snprintf(uevent_path, sizeof(uevent_path), "/sys/class/block/%.256s/uevent",
+                 de->d_name);
+
+        if (want_partuuid && want_partuuid[0] &&
+            read_uevent_prop(uevent_path, "PARTUUID", partuuid, sizeof(partuuid)) == 0 &&
+            strcasecmp(partuuid, want_partuuid) == 0)
+            match = 1;
+        if (!match && want_partname && want_partname[0] &&
+            read_uevent_prop(uevent_path, "PARTNAME", partname, sizeof(partname)) == 0 &&
+            strcmp(partname, want_partname) == 0)
+            match = 1;
+        if (!match)
+            continue;
+
+        if (read_uevent_prop(uevent_path, "DEVNAME", devname, sizeof(devname)) != 0)
+            continue;
+        snprintf(dev_out, dev_sz, "/dev/%s", devname);
+        if (access(dev_out, F_OK) != 0)
+            continue;
+        saw_node = 1;
+
+        if (try_mount_host(dev_out, "/mnt/host", cfg->fstype) == 0) {
+            if (locate_image_file(cfg, "/mnt/host", img_full, img_sz) == 0) {
+                closedir(d);
+                return 0;
+            }
+            log_msg("No image found on %s (%s); skipping",
+                    dev_out, want_partname ? want_partname : want_partuuid);
+            umount("/mnt/host");
+        }
+    }
+    closedir(d);
+    return saw_node ? 1 : -1;
+}
+
+static int resolve_and_mount_host_image(const struct cmdline_cfg *cfg,
+                                        char *dev_out, size_t dev_sz,
+                                        char *matched_label, size_t lbl_sz,
+                                        char *img_full, size_t img_sz) {
+    static const char *default_labels[] = {
+        "chroma", "linux", "win_data", "Data", "userdata"
+    };
+    int loops = cfg->wait_sec * 5;
+    int any_mounted_or_present = 0;
+
+    for (int i = 0; i < loops; i++) {
+        if (cfg->partuuid[0]) {
+            int rc = probe_matching_block(cfg, NULL, cfg->partuuid,
+                                          dev_out, dev_sz, img_full, img_sz);
+            if (rc == 0) {
+                snprintf(matched_label, lbl_sz, "partuuid=%s", cfg->partuuid);
+                return 0;
+            }
+            if (rc > 0)
+                any_mounted_or_present = 1;
+        } else if (cfg->partlabel[0]) {
+            int rc = probe_matching_block(cfg, cfg->partlabel, NULL,
+                                          dev_out, dev_sz, img_full, img_sz);
+            if (rc == 0) {
+                snprintf(matched_label, lbl_sz, "%s", cfg->partlabel);
+                return 0;
+            }
+            if (rc > 0)
+                any_mounted_or_present = 1;
+        } else {
+            for (size_t k = 0; k < sizeof(default_labels) / sizeof(default_labels[0]); k++) {
+                int rc = probe_matching_block(cfg, default_labels[k], NULL,
+                                              dev_out, dev_sz, img_full, img_sz);
+                if (rc == 0) {
+                    snprintf(matched_label, lbl_sz, "%s", default_labels[k]);
+                    return 0;
+                }
+                if (rc > 0)
+                    any_mounted_or_present = 1;
+            }
+        }
+        if (any_mounted_or_present && i >= 15)
+            break;
+        usleep(200000);
     }
     return -1;
 }
@@ -430,20 +506,15 @@ int main(int argc, char **argv) {
         }
         log_msg("Direct partition mode: root=%s", root_dev);
     } else {
-        if (resolve_host_partition(&cfg, host_dev, sizeof(host_dev),
-                                   matched_label, sizeof(matched_label)) < 0) {
-            die("Timed out waiting for host partition (partlabel=%s partuuid=%s)",
+        if (resolve_and_mount_host_image(&cfg, host_dev, sizeof(host_dev),
+                                         matched_label, sizeof(matched_label),
+                                         img_full, sizeof(img_full)) < 0) {
+            die("Failed to locate disk image (partlabel=%s partuuid=%s img=%s)",
                 cfg.partlabel[0] ? cfg.partlabel : "<auto>",
-                cfg.partuuid[0] ? cfg.partuuid : "<none>");
+                cfg.partuuid[0] ? cfg.partuuid : "<none>",
+                cfg.img_path[0] ? cfg.img_path : "<auto>");
         }
-        log_msg("Found host partition (%s) at %s", matched_label, host_dev);
-
-        if (try_mount_host(host_dev, "/mnt/host", cfg.fstype) < 0)
-            die("Failed to mount host partition %s (fstype=%s): %s",
-                host_dev, cfg.fstype, strerror(errno));
-
-        if (locate_image_file(&cfg, "/mnt/host", img_full, sizeof(img_full)) < 0)
-            die("Could not locate disk image on %s", host_dev);
+        log_msg("Found host image on %s (%s): %s", matched_label, host_dev, img_full);
 
         log_msg("Attaching loopback image: %s (rootpart=%d)", img_full, cfg.rootpart);
         setup_loop_image(img_full, cfg.rootpart, root_dev, sizeof(root_dev));

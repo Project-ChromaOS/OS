@@ -194,6 +194,12 @@ class TestFedoraBuilder(unittest.TestCase):
         self.assertIn("repo_gpgcheck=0", board_repo)
         self.assertIn("gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-chromaos", board_repo)
 
+        self.assertEqual(build_rpms.kernel_rpm_version("7.4.0-chromaos"), "7.4.0")
+        self.assertEqual(build_rpms.kernel_rpm_version("7.4.0-rc6-piano-chromaos"), "7.4.0~rc6")
+        self.assertEqual(build_rpms.kernel_rpm_version("7.4.0-rc6-chromaos"), "7.4.0~rc6")
+        with self.assertRaises(ValueError):
+            build_rpms.kernel_rpm_version("invalid")
+
         with tempfile.TemporaryDirectory() as tmp:
             tdir = pathlib.Path(tmp)
             candidates = [
