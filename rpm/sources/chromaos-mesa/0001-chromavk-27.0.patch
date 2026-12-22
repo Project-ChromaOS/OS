@@ -299,7 +299,7 @@ index 335734e..83c3859 100644
     default:
        UNREACHABLE("Not a call intrinsic");
 diff --git a/src/compiler/nir/nir.h b/src/compiler/nir/nir.h
-index 5a1e51a..a0636f7 100644
+index 5a1e51a..4900167 100644
 --- a/src/compiler/nir/nir.h
 +++ b/src/compiler/nir/nir.h
 @@ -259,6 +259,33 @@ typedef enum {
@@ -383,8 +383,16 @@ index 5a1e51a..a0636f7 100644
  /** Texture instruction source type */
  typedef enum nir_tex_src_type {
     /** Texture coordinate
+@@ -6440,6 +6491,7 @@ typedef struct nir_lower_subgroups_options {
+    bool lower_ballot_bit_count_to_mbcnt_amd : 1;
+    bool lower_inverse_ballot : 1;
+    bool lower_reduce : 1;
++   bool lower_partitioned : 1;
+    bool lower_boolean_reduce : 1;
+    bool lower_boolean_shuffle : 1;
+ } nir_lower_subgroups_options;
 diff --git a/src/compiler/nir/nir_divergence_analysis.c b/src/compiler/nir/nir_divergence_analysis.c
-index 7cfd9db..65e891c 100644
+index 7cfd9db..325a061 100644
 --- a/src/compiler/nir/nir_divergence_analysis.c
 +++ b/src/compiler/nir/nir_divergence_analysis.c
 @@ -403,6 +403,8 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
@@ -396,11 +404,39 @@ index 7cfd9db..65e891c 100644
     case nir_intrinsic_load_frag_shading_rate_intel:
     case nir_intrinsic_load_sample_positions_intel:
     case nir_intrinsic_load_msaa_rate_intel:
+@@ -1115,6 +1117,10 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
+    case nir_intrinsic_atomic_counter_comp_swap_deref:
+    case nir_intrinsic_exclusive_scan:
+    case nir_intrinsic_exclusive_scan_clusters_ir3:
++   case nir_intrinsic_subgroup_partition:
++   case nir_intrinsic_partitioned_reduce:
++   case nir_intrinsic_partitioned_inclusive_scan:
++   case nir_intrinsic_partitioned_exclusive_scan:
+    case nir_intrinsic_ballot_bit_count_exclusive:
+    case nir_intrinsic_ballot_bit_count_inclusive:
+    case nir_intrinsic_write_invocation_amd:
 diff --git a/src/compiler/nir/nir_intrinsics.py b/src/compiler/nir/nir_intrinsics.py
-index be7d160..2c35647 100644
+index be7d160..1084734 100644
 --- a/src/compiler/nir/nir_intrinsics.py
 +++ b/src/compiler/nir/nir_intrinsics.py
-@@ -790,6 +790,31 @@ intrinsic("rt_execute_callable", src_comp=[1, -1], indices=[CALL_IDX,STACK_SIZE]
+@@ -655,6 +655,16 @@ intrinsic("inclusive_scan", src_comp=[0], dest_comp=0, bit_sizes=src0,
+ intrinsic("exclusive_scan", src_comp=[0], dest_comp=0, bit_sizes=src0,
+           indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
+ 
++# Partitioned subgroup operations from SPV_EXT/NV_shader_subgroup_partitioned.
++intrinsic("subgroup_partition", src_comp=[0], dest_comp=4, bit_sizes=[32],
++          indices=[SRC_TYPE], flags=SUBGROUP_FLAGS)
++intrinsic("partitioned_reduce", src_comp=[0, 4], dest_comp=0, bit_sizes=src0,
++          indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
++intrinsic("partitioned_inclusive_scan", src_comp=[0, 4], dest_comp=0, bit_sizes=src0,
++          indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
++intrinsic("partitioned_exclusive_scan", src_comp=[0, 4], dest_comp=0, bit_sizes=src0,
++          indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
++
+ # AMD shader ballot operations
+ intrinsic("quad_swizzle_amd", src_comp=[0], dest_comp=0, bit_sizes=src0,
+           indices=[SWIZZLE_MASK, FETCH_INACTIVE],
+@@ -790,6 +800,31 @@ intrinsic("rt_execute_callable", src_comp=[1, -1], indices=[CALL_IDX,STACK_SIZE]
  intrinsic("rt_trace_ray", src_comp=[-1, 1, 1, 1, 1, 1, 3, 1, 3, 1, -1],
            indices=[CALL_IDX, STACK_SIZE])
  
@@ -432,7 +468,7 @@ index be7d160..2c35647 100644
  
  # Atomic counters
  #
-@@ -1680,6 +1705,8 @@ system_value("subgroup_id_shift_ir3", 1)
+@@ -1680,6 +1715,8 @@ system_value("subgroup_id_shift_ir3", 1)
  intrinsic("load_frag_coord_unscaled_ir3", dest_comp=4,
            flags=[CAN_ELIMINATE, CAN_REORDER], bit_sizes=[32])
  system_value("alpha_to_coverage_enable_ir3", 1)
@@ -504,6 +540,239 @@ index a626491..12aadf0 100644
              case nir_intrinsic_rt_resume:
                 if (nir_intrinsic_call_idx(intrin) != call_idx)
                    continue;
+diff --git a/src/compiler/nir/nir_lower_subgroups.c b/src/compiler/nir/nir_lower_subgroups.c
+index 55bbec8..9b75691 100644
+--- a/src/compiler/nir/nir_lower_subgroups.c
++++ b/src/compiler/nir/nir_lower_subgroups.c
+@@ -808,6 +808,33 @@ build_scan_full(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+    }
+ }
+ 
++static nir_def *
++build_scan_shuffle(nir_builder *b, nir_def *data, nir_def *idx,
++                   const nir_lower_subgroups_options *options)
++{
++   if (options->lower_to_scalar && data->num_components > 1) {
++      nir_def *comps[NIR_MAX_VEC_COMPONENTS];
++      for (unsigned i = 0; i < data->num_components; i++)
++         comps[i] = build_scan_shuffle(b, nir_channel(b, data, i), idx, options);
++      return nir_vec(b, comps, data->num_components);
++   }
++
++   if (data->bit_size == 64 && options->lower_shuffle_to_32bit &&
++       !options->lower_shuffle) {
++      nir_def *lo = nir_shuffle(b, nir_unpack_64_2x32_split_x(b, data), idx);
++      nir_def *hi = nir_shuffle(b, nir_unpack_64_2x32_split_y(b, data), idx);
++      return nir_pack_64_2x32_split(b, lo, hi);
++   }
++
++   if (data->bit_size == 8 && !options->lower_shuffle) {
++      nir_def *ext = nir_u2u16(b, data);
++      nir_def *shuf = nir_shuffle(b, ext, idx);
++      return nir_u2u8(b, shuf);
++   }
++
++   return nir_shuffle(b, data, idx);
++}
++
+ /* Fully generic implementation of scan/reduce that takes a mask */
+ static nir_def *
+ build_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+@@ -840,7 +867,7 @@ build_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+       nir_def *buddy = nir_ballot_find_msb(b, remaining);
+ 
+       /* Accumulate with our buddy channel, if any */
+-      nir_def *buddy_data = nir_shuffle(b, data, buddy);
++      nir_def *buddy_data = build_scan_shuffle(b, data, buddy, options);
+       nir_def *accum = nir_build_alu2(b, red_op, data, buddy_data);
+       data = nir_bcsel(b, has_buddy, accum, data);
+ 
+@@ -848,7 +875,7 @@ build_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+        * the previous step.  The only things remaining are whatever channels
+        * were remaining for our buddy.
+        */
+-      nir_def *buddy_remaining = nir_shuffle(b, remaining, buddy);
++      nir_def *buddy_remaining = build_scan_shuffle(b, remaining, buddy, options);
+       remaining = nir_bcsel(b, has_buddy, buddy_remaining, nir_imm_int(b, 0));
+ 
+       if (unknown_size) {
+@@ -870,7 +897,7 @@ build_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+       nir_def *has_buddy = nir_bany_inequal(b, lower, nir_imm_int(b, 0));
+       nir_def *buddy = nir_ballot_find_msb(b, lower);
+ 
+-      nir_def *buddy_data = nir_shuffle(b, data, buddy);
++      nir_def *buddy_data = build_scan_shuffle(b, data, buddy, options);
+       nir_def *identity = build_identity(b, data->bit_size, red_op);
+       return nir_bcsel(b, has_buddy, buddy_data, identity);
+    }
+@@ -881,7 +908,7 @@ build_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+    case nir_intrinsic_reduce: {
+       /* For reductions, we need to take the top value of the scan */
+       nir_def *idx = nir_ballot_find_msb(b, mask);
+-      return nir_shuffle(b, data, idx);
++      return build_scan_shuffle(b, data, idx, options);
+    }
+ 
+    default:
+@@ -1107,6 +1134,139 @@ lower_read_invocation_to_cond(nir_builder *b, nir_intrinsic_instr *intrin)
+                                                nir_load_subgroup_invocation(b)));
+ }
+ 
++static nir_def *
++lower_partition(nir_builder *b, nir_intrinsic_instr *intrin,
++                const nir_lower_subgroups_options *options)
++{
++   nir_def *val = intrin->src[0].ssa;
++   bool is_float =
++      nir_alu_type_get_base_type(nir_intrinsic_src_type(intrin)) == nir_type_float;
++
++   nir_def *chunks[NIR_MAX_VEC_COMPONENTS * 2];
++   unsigned num_chunks = 0;
++   nir_def *any_nan = nir_imm_false(b);
++
++   for (unsigned c = 0; c < val->num_components; c++) {
++      nir_def *elem = nir_channel(b, val, c);
++      if (is_float) {
++         any_nan = nir_ior(b, any_nan, nir_fneu(b, elem, elem));
++         /* Canonicalize -0.0 to +0.0 without altering NaN payloads or denorms. */
++         uint64_t neg_zero = 1ull << (elem->bit_size - 1);
++         elem = nir_bcsel(b, nir_ieq_imm(b, elem, neg_zero),
++                          nir_imm_intN_t(b, 0, elem->bit_size), elem);
++      }
++
++      if (elem->bit_size == 1) {
++         chunks[num_chunks++] = nir_b2i32(b, elem);
++      } else if (elem->bit_size < 32) {
++         chunks[num_chunks++] = nir_u2u32(b, elem);
++      } else if (elem->bit_size == 32) {
++         chunks[num_chunks++] = elem;
++      } else {
++         assert(elem->bit_size == 64);
++         chunks[num_chunks++] = nir_unpack_64_2x32_split_x(b, elem);
++         chunks[num_chunks++] = nir_unpack_64_2x32_split_y(b, elem);
++      }
++   }
++
++   const struct glsl_type *ballot_var_type = glsl_vector_type(
++      options->ballot_bit_size == 64 ? GLSL_TYPE_UINT64 : GLSL_TYPE_UINT,
++      options->ballot_components);
++   nir_variable *res_var =
++      nir_local_variable_create(b->impl, ballot_var_type, "partition_res");
++   nir_variable *done_var =
++      nir_local_variable_create(b->impl, glsl_bool_type(), "partition_done");
++   nir_def *zero_ballot =
++      nir_imm_zero(b, options->ballot_components, options->ballot_bit_size);
++   nir_store_var(b, res_var, zero_ballot,
++                 nir_component_mask(options->ballot_components));
++   nir_store_var(b, done_var, nir_imm_false(b), 1);
++
++   /* Keep all initially active lanes in lockstep so ballots cover all
++    * unmatched invocations and guarantee termination even when NaNs exist.
++    */
++   nir_loop *loop = nir_push_loop(b);
++   {
++      nir_def *done = nir_load_var(b, done_var);
++      nir_def *todo = nir_inot(b, done);
++      nir_def *todo_mask = nir_ballot(b, options->ballot_components,
++                                      options->ballot_bit_size, todo);
++      nir_def *any_todo = nir_bany_inequal(
++         b, todo_mask, nir_imm_intN_t(b, 0, options->ballot_bit_size));
++      nir_break_if(b, nir_inot(b, any_todo));
++
++      nir_def *leader = nir_ballot_find_lsb(b, todo_mask);
++      nir_def *eq = nir_imm_true(b);
++      for (unsigned i = 0; i < num_chunks; i++) {
++         nir_def *leader_chunk = nir_read_invocation(b, chunks[i], leader);
++         eq = nir_iand(b, eq, nir_ieq(b, chunks[i], leader_chunk));
++      }
++      if (is_float) {
++         nir_def *is_leader =
++            nir_ieq(b, nir_load_subgroup_invocation(b), leader);
++         eq = nir_bcsel(b, any_nan, is_leader, eq);
++      }
++
++      nir_def *in_part = nir_iand(b, eq, todo);
++      nir_def *part_ballot = nir_ballot(b, options->ballot_components,
++                                        options->ballot_bit_size, in_part);
++      nir_store_var(b, res_var,
++                    nir_bcsel(b, in_part, part_ballot, nir_load_var(b, res_var)),
++                    nir_component_mask(options->ballot_components));
++      nir_store_var(b, done_var, nir_ior(b, done, in_part), 1);
++   }
++   nir_pop_loop(b, loop);
++
++   return uint_to_ballot_type(b, nir_load_var(b, res_var),
++                              intrin->def.num_components,
++                              intrin->def.bit_size);
++}
++
++static nir_def *
++lower_partitioned_scan_reduce(nir_builder *b, nir_intrinsic_instr *intrin,
++                              const nir_lower_subgroups_options *options)
++{
++   nir_intrinsic_op op;
++   switch (intrin->intrinsic) {
++   case nir_intrinsic_partitioned_reduce:
++      op = nir_intrinsic_reduce;
++      break;
++   case nir_intrinsic_partitioned_inclusive_scan:
++      op = nir_intrinsic_inclusive_scan;
++      break;
++   case nir_intrinsic_partitioned_exclusive_scan:
++      op = nir_intrinsic_exclusive_scan;
++      break;
++   default:
++      UNREACHABLE("Unsupported partitioned subgroup intrinsic");
++   }
++
++   nir_op red_op = nir_intrinsic_reduction_op(intrin);
++   unsigned max_bits = get_max_subgroup_size(options);
++   nir_def *ballot = ballot_type_to_uint(b, intrin->src[1].ssa, options);
++   nir_def *active_mask = nir_ballot(b, options->ballot_components,
++                                     options->ballot_bit_size,
++                                     nir_imm_true(b));
++   nir_def *mask = nir_iand(b, ballot, active_mask);
++
++   nir_def *val = intrin->src[0].ssa;
++   nir_def *results[NIR_MAX_VEC_COMPONENTS];
++   for (unsigned c = 0; c < val->num_components; c++) {
++      nir_def *elem = nir_channel(b, val, c);
++      if (elem->bit_size == 1) {
++         nir_def *v32 =
++            nir_bcsel(b, elem, nir_imm_int(b, ~0u), nir_imm_int(b, 0));
++         nir_def *res32 =
++            build_scan_reduce(b, op, red_op, v32, mask, max_bits, options);
++         results[c] = nir_ine_imm(b, res32, 0);
++      } else {
++         results[c] =
++            build_scan_reduce(b, op, red_op, elem, mask, max_bits, options);
++      }
++   }
++   return nir_vec(b, results, val->num_components);
++}
++
+ static bool
+ is_bitwise(nir_op op)
+ {
+@@ -1447,6 +1607,18 @@ lower_subgroups_instr(nir_builder *b, nir_instr *instr, void *_options)
+          return lower_scan_reduce(b, intrin, options);
+       break;
+ 
++   case nir_intrinsic_subgroup_partition:
++      if (options->lower_partitioned)
++         return lower_partition(b, intrin, options);
++      break;
++
++   case nir_intrinsic_partitioned_reduce:
++   case nir_intrinsic_partitioned_inclusive_scan:
++   case nir_intrinsic_partitioned_exclusive_scan:
++      if (options->lower_partitioned)
++         return lower_partitioned_scan_reduce(b, intrin, options);
++      break;
++
+    case nir_intrinsic_rotate:
+       if (options->lower_rotate_to_shuffle &&
+           (!options->lower_boolean_shuffle || intrin->src[0].ssa->bit_size != 1))
 diff --git a/src/compiler/nir/nir_opt_access.c b/src/compiler/nir/nir_opt_access.c
 index 98ef499..1da60cf 100644
 --- a/src/compiler/nir/nir_opt_access.c
@@ -704,10 +973,31 @@ index af5641b..2430dba 100644
              continue;
  
 diff --git a/src/compiler/spirv/spirv_to_nir.c b/src/compiler/spirv/spirv_to_nir.c
-index 9c7b9cd..d04288f 100644
+index 9c7b9cd..98de468 100644
 --- a/src/compiler/spirv/spirv_to_nir.c
 +++ b/src/compiler/spirv/spirv_to_nir.c
-@@ -148,6 +148,8 @@ static const struct spirv_capabilities implemented_capabilities = {
+@@ -102,6 +102,7 @@ static const struct spirv_capabilities implemented_capabilities = {
+    .GroupNonUniformArithmetic = true,
+    .GroupNonUniformBallot = true,
+    .GroupNonUniformClustered = true,
++   .GroupNonUniformPartitionedEXT = true,
+    .GroupNonUniformQuad = true,
+    .GroupNonUniformRotateKHR = true,
+    .GroupNonUniformShuffle = true,
+@@ -134,6 +135,7 @@ static const struct spirv_capabilities implemented_capabilities = {
+    .Kernel = true,
+    .Linkage = true,
+    .LiteralSampler = true,
++   .LongVectorEXT = true,
+    .Matrix = true,
+    .MeshShadingEXT = true,
+    .MeshShadingNV = true,
+@@ -144,10 +146,13 @@ static const struct spirv_capabilities implemented_capabilities = {
+    .PerViewAttributesNV = true,
+    .PhysicalStorageBufferAddresses = true,
+    .QuadControlKHR = true,
++   .RawAccessChainsNV = true,
+    .RayCullMaskKHR = true,
     .RayQueryKHR = true,
     .RayQueryPositionFetchKHR = true,
     .RayTracingKHR = true,
@@ -716,7 +1006,7 @@ index 9c7b9cd..d04288f 100644
     .RayTracingPositionFetchKHR = true,
     .RayTraversalPrimitiveCullingKHR = true,
     .ReplicatedCompositesEXT = true,
-@@ -166,6 +168,8 @@ static const struct spirv_capabilities implemented_capabilities = {
+@@ -166,6 +171,8 @@ static const struct spirv_capabilities implemented_capabilities = {
     .ShaderClockKHR = true,
     .ShaderEarlyAndLateFragmentTestsEXT = true,
     .ShaderEnqueueAMDX = true,
@@ -725,7 +1015,7 @@ index 9c7b9cd..d04288f 100644
     .ShaderLayer = true,
     .ShaderNonUniformEXT = true,
     .ShaderSMBuiltinsNV = true,
-@@ -457,6 +461,7 @@ vtn_base_type_to_string(enum vtn_base_type t)
+@@ -457,6 +464,7 @@ vtn_base_type_to_string(enum vtn_base_type t)
     CASE(sampled_image);
     CASE(accel_struct);
     CASE(ray_query);
@@ -733,7 +1023,20 @@ index 9c7b9cd..d04288f 100644
     CASE(function);
     CASE(event);
     CASE(cooperative_matrix);
-@@ -1351,6 +1356,7 @@ vtn_types_compatible(struct vtn_builder *b,
+@@ -1293,6 +1301,12 @@ vtn_types_compatible(struct vtn_builder *b,
+    case vtn_base_type_void:
+    case vtn_base_type_scalar:
+    case vtn_base_type_vector:
++      if (t1->array_element && t2->array_element) {
++         return t1->length == t2->length &&
++                vtn_types_compatible(b, t1->array_element, t2->array_element);
++      }
++      return t1->type == t2->type;
++
+    case vtn_base_type_matrix:
+    case vtn_base_type_image:
+    case vtn_base_type_sampler:
+@@ -1351,6 +1365,7 @@ vtn_types_compatible(struct vtn_builder *b,
        return true;
     case vtn_base_type_accel_struct:
     case vtn_base_type_ray_query:
@@ -741,7 +1044,7 @@ index 9c7b9cd..d04288f 100644
        return true;
  
     case vtn_base_type_function:
-@@ -1392,6 +1398,7 @@ vtn_type_copy(struct vtn_builder *b, struct vtn_type *src)
+@@ -1392,6 +1407,7 @@ vtn_type_copy(struct vtn_builder *b, struct vtn_type *src)
     case vtn_base_type_event:
     case vtn_base_type_accel_struct:
     case vtn_base_type_ray_query:
@@ -749,7 +1052,51 @@ index 9c7b9cd..d04288f 100644
     case vtn_base_type_cooperative_matrix:
     case vtn_base_type_buffer:
        /* Nothing more to do */
-@@ -2526,6 +2533,12 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
+@@ -2117,21 +2133,37 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
+       break;
+    }
+ 
++   case SpvOpTypeVectorIdEXT:
+    case SpvOpTypeVector: {
+       struct vtn_type *base = vtn_get_type(b, w[2]);
+-      unsigned elems = w[3];
++      unsigned elems = opcode == SpvOpTypeVector ? w[3] : vtn_constant_uint(b, w[3]);
+ 
+       vtn_fail_if(base->base_type != vtn_base_type_scalar,
+-                  "Base type for OpTypeVector must be a scalar");
+-      vtn_fail_if((elems < 2 || elems > 4) && (elems != 8) && (elems != 16),
+-                  "Invalid component count for OpTypeVector");
++                  "Base type for %s must be a scalar",
++                  spirv_op_to_string(opcode));
++      if (b->supported_capabilities.LongVectorEXT) {
++         vtn_fail_if(elems < 1 || elems > 1024,
++                     "Invalid component count for %s: %u",
++                     spirv_op_to_string(opcode), elems);
++      } else {
++         vtn_fail_if((elems < 2 || elems > 4) && (elems != 8) && (elems != 16),
++                     "Invalid component count for OpTypeVector");
++      }
+ 
+       val->type->base_type = vtn_base_type_vector;
+-      val->type->type = glsl_vector_type(glsl_get_base_type(base->type), elems);
+       val->type->length = elems;
+-      val->type->stride = glsl_type_is_boolean(val->type->type)
++      val->type->stride = glsl_type_is_boolean(base->type)
+          ? 4 : glsl_get_bit_size(base->type) / 8;
+       val->type->array_element = base;
++      if (elems == 1) {
++         val->type->type = base->type;
++      } else if (elems <= 4 ||
++                 (b->options->environment == NIR_SPIRV_OPENCL &&
++                  (elems == 8 || elems == 16))) {
++         val->type->type = glsl_vector_type(glsl_get_base_type(base->type), elems);
++      } else {
++         val->type->type = glsl_array_type(base->type, elems, val->type->stride);
++      }
+       break;
+    }
+ 
+@@ -2526,6 +2558,12 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        break;
     }
  
@@ -762,7 +1109,186 @@ index 9c7b9cd..d04288f 100644
     case SpvOpTypeTensorLayoutNV:
     case SpvOpTypeTensorViewNV:
        vtn_handle_tensor_layout_type(b, val, opcode, w, count);
-@@ -5550,6 +5563,7 @@ vtn_handle_execution_mode(struct vtn_builder *b, struct vtn_value *entry_point,
+@@ -4690,6 +4728,57 @@ vtn_composite_extract(struct vtn_builder *b, struct vtn_ssa_value *src,
+    return cur;
+ }
+ 
++static nir_def *
++vtn_vector_elem_def(struct vtn_builder *b, struct vtn_ssa_value *src, unsigned idx)
++{
++   if (glsl_type_is_vector_or_scalar(src->type))
++      return nir_channel(&b->nb, src->def, idx);
++   return src->elems[idx]->def;
++}
++
++static struct vtn_ssa_value *
++vtn_vector_shuffle_long(struct vtn_builder *b, struct vtn_type *res_type,
++                        struct vtn_type *src0_type, struct vtn_ssa_value *src0,
++                        struct vtn_type *src1_type, struct vtn_ssa_value *src1,
++                        const uint32_t *indices)
++{
++   struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, res_type->type);
++   unsigned total = src0_type->length + src1_type->length;
++   unsigned bit_size = glsl_get_bit_size(res_type->array_element->type);
++
++   if (glsl_type_is_vector_or_scalar(res_type->type)) {
++      nir_def *comps[NIR_MAX_VEC_COMPONENTS];
++      for (unsigned i = 0; i < res_type->length; i++) {
++         uint32_t index = indices[i];
++         vtn_fail_if(index != 0xffffffff && index >= total,
++                     "OpVectorShuffle: All Component literals must either be "
++                     "FFFFFFFF or in [0, N - 1] (inclusive)");
++         if (index == 0xffffffff)
++            comps[i] = nir_undef(&b->nb, 1, bit_size);
++         else if (index < src0_type->length)
++            comps[i] = vtn_vector_elem_def(b, src0, index);
++         else
++            comps[i] = vtn_vector_elem_def(b, src1, index - src0_type->length);
++      }
++      ssa->def = nir_vec(&b->nb, comps, res_type->length);
++   } else {
++      for (unsigned i = 0; i < res_type->length; i++) {
++         uint32_t index = indices[i];
++         vtn_fail_if(index != 0xffffffff && index >= total,
++                     "OpVectorShuffle: All Component literals must either be "
++                     "FFFFFFFF or in [0, N - 1] (inclusive)");
++         if (index == 0xffffffff)
++            ssa->elems[i]->def = nir_undef(&b->nb, 1, bit_size);
++         else if (index < src0_type->length)
++            ssa->elems[i]->def = vtn_vector_elem_def(b, src0, index);
++         else
++            ssa->elems[i]->def = vtn_vector_elem_def(b, src1, index - src0_type->length);
++      }
++   }
++
++   return ssa;
++}
++
+ static void
+ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
+                      const uint32_t *w, unsigned count)
+@@ -4698,23 +4787,64 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
+    struct vtn_ssa_value *ssa = vtn_create_ssa_value(b, type->type);
+ 
+    switch (opcode) {
+-   case SpvOpVectorExtractDynamic:
+-      ssa->def = nir_vector_extract(&b->nb, vtn_get_nir_ssa(b, w[3]),
+-                                    vtn_get_nir_ssa(b, w[4]));
++   case SpvOpVectorExtractDynamic: {
++      struct vtn_type *vec_type = vtn_get_value_type(b, w[3]);
++      if (glsl_type_is_array(vec_type->type)) {
++         struct vtn_ssa_value *vec = vtn_ssa_value(b, w[3]);
++         nir_variable *tmp = nir_local_variable_create(b->nb.impl, vec->type,
++                                                       "long_vec_extract");
++         nir_deref_instr *tmp_deref = nir_build_deref_var(&b->nb, tmp);
++         vtn_local_store(b, vec, tmp_deref, 0);
++         nir_def *idx = nir_u2uN(&b->nb, vtn_get_nir_ssa(b, w[4]),
++                                 tmp_deref->def.bit_size);
++         ssa->def = nir_load_deref(&b->nb,
++                                   nir_build_deref_array(&b->nb, tmp_deref, idx));
++      } else {
++         ssa->def = nir_vector_extract(&b->nb, vtn_get_nir_ssa(b, w[3]),
++                                       vtn_get_nir_ssa(b, w[4]));
++      }
+       break;
++   }
+ 
+    case SpvOpVectorInsertDynamic:
+-      ssa->def = nir_vector_insert(&b->nb, vtn_get_nir_ssa(b, w[3]),
+-                                   vtn_get_nir_ssa(b, w[4]),
+-                                   vtn_get_nir_ssa(b, w[5]));
++      if (glsl_type_is_array(type->type)) {
++         struct vtn_ssa_value *vec = vtn_ssa_value(b, w[3]);
++         nir_def *comp = vtn_get_nir_ssa(b, w[4]);
++         nir_variable *tmp = nir_local_variable_create(b->nb.impl, vec->type,
++                                                       "long_vec_insert");
++         nir_deref_instr *tmp_deref = nir_build_deref_var(&b->nb, tmp);
++         vtn_local_store(b, vec, tmp_deref, 0);
++         nir_def *idx = nir_u2uN(&b->nb, vtn_get_nir_ssa(b, w[5]),
++                                 tmp_deref->def.bit_size);
++         nir_store_deref(&b->nb,
++                         nir_build_deref_array(&b->nb, tmp_deref, idx),
++                         comp, 1);
++         ssa = vtn_local_load(b, tmp_deref, 0);
++      } else {
++         ssa->def = nir_vector_insert(&b->nb, vtn_get_nir_ssa(b, w[3]),
++                                      vtn_get_nir_ssa(b, w[4]),
++                                      vtn_get_nir_ssa(b, w[5]));
++      }
+       break;
+ 
+-   case SpvOpVectorShuffle:
+-      ssa->def = vtn_vector_shuffle(b, glsl_get_vector_elements(type->type),
+-                                    vtn_get_nir_ssa(b, w[3]),
+-                                    vtn_get_nir_ssa(b, w[4]),
+-                                    w + 5);
++   case SpvOpVectorShuffle: {
++      struct vtn_type *src0_type = vtn_get_value_type(b, w[3]);
++      struct vtn_type *src1_type = vtn_get_value_type(b, w[4]);
++      if (glsl_type_is_array(type->type) ||
++          glsl_type_is_array(src0_type->type) ||
++          glsl_type_is_array(src1_type->type)) {
++         ssa = vtn_vector_shuffle_long(b, type,
++                                       src0_type, vtn_ssa_value(b, w[3]),
++                                       src1_type, vtn_ssa_value(b, w[4]),
++                                       w + 5);
++      } else {
++         ssa->def = vtn_vector_shuffle(b, glsl_get_vector_elements(type->type),
++                                       vtn_get_nir_ssa(b, w[3]),
++                                       vtn_get_nir_ssa(b, w[4]),
++                                       w + 5);
++      }
+       break;
++   }
+ 
+    case SpvOpCompositeConstruct:
+    case SpvOpCompositeConstructReplicateEXT: {
+@@ -4726,7 +4856,10 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
+          nir_cmat_construct(&b->nb, &mat->def, vtn_get_nir_ssa(b, w[3]));
+          vtn_set_ssa_value_var(b, ssa, mat->var);
+       } else if (glsl_type_is_vector_or_scalar(type->type)) {
+-         if (opcode == SpvOpCompositeConstructReplicateEXT) {
++         if (type->length == 1) {
++            vtn_assert(elems == 1);
++            ssa->def = vtn_get_nir_ssa(b, w[3]);
++         } else if (opcode == SpvOpCompositeConstructReplicateEXT) {
+             nir_def *src = vtn_get_nir_ssa(b, w[3]);
+             vtn_assert(glsl_get_bit_size(type->type) == src->bit_size);
+             unsigned swiz[NIR_MAX_VEC_COMPONENTS] = { 0, };
+@@ -4748,6 +4881,32 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
+             struct vtn_ssa_value *elem = vtn_ssa_value(b, w[3]);
+             for (unsigned i = 0; i < type->length; i++)
+                ssa->elems[i] = elem;
++         } else if (type->base_type == vtn_base_type_vector) {
++            const struct glsl_type *elem_type = glsl_get_array_element(type->type);
++            unsigned dest_idx = 0;
++            for (unsigned i = 0; i < elems; i++) {
++               struct vtn_ssa_value *src = vtn_ssa_value(b, w[3 + i]);
++               if (glsl_type_is_vector_or_scalar(src->type)) {
++                  for (unsigned j = 0; j < src->def->num_components; j++) {
++                     vtn_fail_if(dest_idx >= type->length,
++                                 "Too many constituents in OpCompositeConstruct");
++                     struct vtn_ssa_value *el = vtn_zalloc(b, struct vtn_ssa_value);
++                     el->type = elem_type;
++                     el->def = nir_channel(&b->nb, src->def, j);
++                     ssa->elems[dest_idx++] = el;
++                  }
++               } else {
++                  unsigned src_len = glsl_get_length(src->type);
++                  for (unsigned j = 0; j < src_len; j++) {
++                     vtn_fail_if(dest_idx >= type->length,
++                                 "Too many constituents in OpCompositeConstruct");
++                     ssa->elems[dest_idx++] = src->elems[j];
++                  }
++               }
++            }
++            vtn_fail_if(dest_idx != type->length,
++                        "OpCompositeConstruct has %u constituents, expected %u",
++                        dest_idx, type->length);
+          } else {
+             vtn_fail_if(elems != type->length,
+                         "%s has %u constituents, expected %u",
+@@ -5550,6 +5709,7 @@ vtn_handle_execution_mode(struct vtn_builder *b, struct vtn_value *entry_point,
     case SpvExecutionModeStaticNumWorkgroupsAMDX:
     case SpvExecutionModeMaxNumWorkgroupsAMDX:
     case SpvExecutionModeShaderIndexAMDX:
@@ -770,7 +1296,7 @@ index 9c7b9cd..d04288f 100644
        /* Handled later by vtn_handle_execution_mode_id(). */
        break;
  
-@@ -5721,6 +5735,9 @@ vtn_handle_execution_mode_id(struct vtn_builder *b, struct vtn_value *entry_poin
+@@ -5721,6 +5881,9 @@ vtn_handle_execution_mode_id(struct vtn_builder *b, struct vtn_value *entry_poin
        b->shader->info.cs.shader_index = vtn_constant_uint(b, mode->operands[0]);
        break;
  
@@ -780,7 +1306,15 @@ index 9c7b9cd..d04288f 100644
     default:
        /* Nothing to do.  Literal execution modes already handled by
         * vtn_handle_execution_mode(). */
-@@ -5794,6 +5811,8 @@ vtn_handle_variable_or_type_instruction(struct vtn_builder *b, SpvOp opcode,
+@@ -5775,6 +5938,7 @@ vtn_handle_variable_or_type_instruction(struct vtn_builder *b, SpvOp opcode,
+    case SpvOpTypeBool:
+    case SpvOpTypeInt:
+    case SpvOpTypeFloat:
++   case SpvOpTypeVectorIdEXT:
+    case SpvOpTypeVector:
+    case SpvOpTypeMatrix:
+    case SpvOpTypeImage:
+@@ -5794,6 +5958,8 @@ vtn_handle_variable_or_type_instruction(struct vtn_builder *b, SpvOp opcode,
     case SpvOpTypePipe:
     case SpvOpTypeAccelerationStructureKHR:
     case SpvOpTypeRayQueryKHR:
@@ -789,7 +1323,31 @@ index 9c7b9cd..d04288f 100644
     case SpvOpTypeCooperativeMatrixKHR:
     case SpvOpTypeUntypedPointerKHR:
     case SpvOpTypeBufferEXT:
-@@ -6087,6 +6106,266 @@ vtn_handle_ray_intrinsic(struct vtn_builder *b, SpvOp opcode,
+@@ -5886,8 +6052,9 @@ vtn_nir_select(struct vtn_builder *b, struct vtn_ssa_value *src0,
+       unsigned elems = glsl_get_length(src1->type);
+ 
+       dest->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
++      bool vec_cond = glsl_type_is_array(src0->type);
+       for (unsigned i = 0; i < elems; i++) {
+-         dest->elems[i] = vtn_nir_select(b, src0,
++         dest->elems[i] = vtn_nir_select(b, vec_cond ? src0->elems[i] : src0,
+                                          src1->elems[i], src2->elems[i]);
+       }
+    }
+@@ -5911,9 +6078,11 @@ vtn_handle_select(struct vtn_builder *b, SpvOp opcode,
+                obj2_val->type != res_val->type,
+                "Object types must match the result type in OpSelect (%%%u = %%%u ? %%%u : %%%u)", w[2], w[3], w[4], w[5]);
+ 
++   const struct glsl_type *cond_elem_type =
++      glsl_without_array(cond_val->type->type);
+    vtn_fail_if((cond_val->type->base_type != vtn_base_type_scalar &&
+                 cond_val->type->base_type != vtn_base_type_vector) ||
+-               !glsl_type_is_boolean(cond_val->type->type),
++               !glsl_type_is_boolean(cond_elem_type),
+                "OpSelect must have either a vector of booleans or "
+                "a boolean as Condition type");
+ 
+@@ -6087,6 +6256,266 @@ vtn_handle_ray_intrinsic(struct vtn_builder *b, SpvOp opcode,
     }
  }
  
@@ -1056,7 +1614,23 @@ index 9c7b9cd..d04288f 100644
  static void
  vtn_handle_write_packed_primitive_indices(struct vtn_builder *b, SpvOp opcode,
                                            const uint32_t *w, unsigned count)
-@@ -6852,6 +7131,76 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
+@@ -6389,6 +6818,7 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
+    case SpvOpInBoundsAccessChain:
+    case SpvOpInBoundsPtrAccessChain:
+    case SpvOpArrayLength:
++   case SpvOpRawAccessChainNV:
+    case SpvOpConvertPtrToU:
+    case SpvOpConvertUToPtr:
+    case SpvOpGenericCastToPtrExplicit:
+@@ -6758,6 +7188,7 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
+    case SpvOpSubgroupShuffleUpINTEL:
+    case SpvOpSubgroupShuffleXorINTEL:
+    case SpvOpGroupNonUniformRotateKHR:
++   case SpvOpGroupNonUniformPartitionEXT:
+       vtn_handle_subgroup(b, opcode, w, count);
+       break;
+ 
+@@ -6852,6 +7283,76 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
        vtn_handle_ray_query_intrinsic(b, opcode, w, count);
        break;
  
@@ -1134,10 +1708,32 @@ index 9c7b9cd..d04288f 100644
     case SpvOpLifetimeStop:
        break;
 diff --git a/src/compiler/spirv/vtn_alu.c b/src/compiler/spirv/vtn_alu.c
-index 9bb876e..5d1ee6d 100644
+index 9bb876e..6b023ec 100644
 --- a/src/compiler/spirv/vtn_alu.c
 +++ b/src/compiler/spirv/vtn_alu.c
-@@ -619,7 +619,7 @@ vtn_handle_deriv(struct vtn_builder *b, SpvOp opcode, nir_def *src)
+@@ -169,6 +169,10 @@ vtn_mediump_downconvert_value(struct vtn_builder *b, struct vtn_ssa_value *src)
+ 
+       if (glsl_type_is_vector_or_scalar(src->type)) {
+          srcmp->def = vtn_mediump_downconvert(b, base_type, src->def);
++      } else if (glsl_type_is_array(src->type)) {
++         unsigned len = glsl_get_length(src->type);
++         for (unsigned i = 0; i < len; i++)
++            srcmp->elems[i] = vtn_mediump_downconvert_value(b, src->elems[i]);
+       } else {
+          assert(glsl_get_base_type(src->type) == GLSL_TYPE_FLOAT);
+          for (int i = 0; i < glsl_get_matrix_columns(src->type); i++)
+@@ -602,6 +606,10 @@ vtn_mediump_upconvert_value(struct vtn_builder *b, struct vtn_ssa_value *value)
+    struct vtn_ssa_value *value_full = vtn_create_ssa_value(b, value->type);
+    if (glsl_type_is_vector_or_scalar(value->type)) {
+       value_full->def = vtn_mediump_upconvert(b, base_type, value->def);
++   } else if (glsl_type_is_array(value->type)) {
++      unsigned len = glsl_get_length(value->type);
++      for (unsigned i = 0; i < len; i++)
++         value_full->elems[i] = vtn_mediump_upconvert_value(b, value->elems[i]);
+    } else {
+       for (int i = 0; i < glsl_get_matrix_columns(value->type); i++)
+          value_full->elems[i]->def = vtn_mediump_upconvert(b, base_type, value->elems[i]->def);
+@@ -619,7 +627,7 @@ vtn_handle_deriv(struct vtn_builder *b, SpvOp opcode, nir_def *src)
      * execution mode that was specified for the entry point.
      * If neither derivative group mode was specified, the derivatives return zero.
      */
@@ -1146,6 +1742,954 @@ index 9bb876e..5d1ee6d 100644
         b->nb.shader->info.derivative_group == DERIVATIVE_GROUP_NONE) {
        return nir_imm_zero(&b->nb, src->num_components, src->bit_size);
     }
+@@ -763,72 +771,15 @@ vtn_handle_convert(struct vtn_builder *b, SpvOp opcode,
+    return result;
+ }
+ 
+-void
+-vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+-               const uint32_t *w, unsigned count)
++static void
++vtn_emit_alu_elem(struct vtn_builder *b, SpvOp opcode,
++                  struct vtn_value *dest_val,
++                  const struct glsl_type *dest_type,
++                  const struct glsl_type **src_types,
++                  nir_def **src,
++                  struct vtn_ssa_value *dest)
+ {
+-   struct vtn_value *dest_val = vtn_untyped_value(b, w[2]);
+-   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
+-
+-   vtn_handle_fp_fast_math(b, dest_val, vtn_untyped_value(b, w[3]));
+-
+-   if (glsl_type_is_cmat(dest_type)) {
+-      vtn_handle_cooperative_alu(b, dest_val, dest_type, opcode, w, count);
+-      b->nb.fp_math_ctrl = nir_fp_fast_math;
+-      return;
+-   }
+-
+-   const unsigned num_inputs = count - 3;
+-   struct vtn_ssa_value *vtn_src[4] = { NULL, };
+-
+-   vtn_collect_ssa_sources(b, &w[3], vtn_src, num_inputs);
+-
+-   const bool mediump_16bit = vtn_alu_op_mediump_16bit(b, opcode, dest_val);
+-   if (mediump_16bit)
+-      vtn_downconvert_ssa_sources(b, vtn_src, num_inputs);
+-
+-   if (glsl_type_is_matrix(vtn_src[0]->type) ||
+-       (num_inputs >= 2 && glsl_type_is_matrix(vtn_src[1]->type))) {
+-      struct vtn_ssa_value *dest = vtn_handle_matrix_alu(b, opcode, vtn_src[0], vtn_src[1]);
+-
+-      if (mediump_16bit)
+-         dest = vtn_mediump_upconvert_value(b, dest);
+-
+-      vtn_push_ssa_value(b, w[2], dest);
+-      b->nb.fp_math_ctrl = nir_fp_fast_math;
+-      return;
+-   }
+-
+-   struct vtn_ssa_value *dest = vtn_create_ssa_value(b, dest_type);
+-   nir_def *src[4] = { NULL, };
+-   for (unsigned i = 0; i < num_inputs; i++) {
+-      vtn_assert(glsl_type_is_vector_or_scalar(vtn_src[i]->type));
+-      src[i] = vtn_src[i]->def;
+-   }
+-
+    switch (opcode) {
+-   case SpvOpAny:
+-      dest->def = nir_bany(&b->nb, src[0]);
+-      break;
+-
+-   case SpvOpAll:
+-      dest->def = nir_ball(&b->nb, src[0]);
+-      break;
+-
+-   case SpvOpOuterProduct: {
+-      for (unsigned i = 0; i < src[1]->num_components; i++) {
+-         dest->elems[i]->def =
+-            nir_fmul(&b->nb, src[0], nir_channel(&b->nb, src[1], i));
+-      }
+-      break;
+-   }
+-
+-   case SpvOpDot:
+-      dest->def = glsl_type_is_bfloat_16(dest_type) ?
+-         nir_bfdot(&b->nb, src[0], src[1]) :
+-         nir_fdot(&b->nb, src[0], src[1]);
+-      break;
+-
+    case SpvOpIAddCarry:
+       vtn_assert(glsl_type_is_struct_or_ifc(dest_type));
+       dest->elems[0]->def = nir_iadd(&b->nb, src[0], src[1]);
+@@ -933,13 +884,6 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+ 
+       b->nb.fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
+ 
+-      /* This could also be implemented as !(a < b || b < a).  If one or both
+-       * of the source are numbers, later optimization passes can easily
+-       * eliminate the isnan() checks.  This may trim the sequence down to a
+-       * single (a == b) operation.  Otherwise, the optimizer can transform
+-       * whatever is left to !(a < b || b < a).  Since some applications will
+-       * open-code this sequence, these optimizations are needed anyway.
+-       */
+       dest->def =
+          nir_ior(&b->nb,
+                  nir_feq(&b->nb, src[0], src[1]),
+@@ -970,7 +914,6 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+ 
+       b->nb.fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
+ 
+-      /* Use the property FUnordLessThan(a, b) ≡ !FOrdGreaterThanEqual(a, b). */
+       switch (op) {
+       case nir_op_fge: op = nir_op_flt; break;
+       case nir_op_flt: op = nir_op_fge; break;
+@@ -987,21 +930,10 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+ 
+    case SpvOpLessOrGreater:
+    case SpvOpFOrdNotEqual: {
+-      /* For all the SpvOpFOrd* comparisons apart from NotEqual, the value
+-       * from the ALU will probably already be false if the operands are not
+-       * ordered so we don’t need to handle it specially.
+-       */
+       const unsigned save_fp_math_ctrl = b->nb.fp_math_ctrl;
+ 
+       b->nb.fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
+ 
+-      /* This could also be implemented as (a < b || b < a).  If one or both
+-       * of the source are numbers, later optimization passes can easily
+-       * eliminate the isnan() checks.  This may trim the sequence down to a
+-       * single (a != b) operation.  Otherwise, the optimizer can transform
+-       * whatever is left to (a < b || b < a).  Since some applications will
+-       * open-code this sequence, these optimizations are needed anyway.
+-       */
+       dest->def =
+          nir_iand(&b->nb,
+                   nir_fneu(&b->nb, src[0], src[1]),
+@@ -1023,7 +955,7 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+    case SpvOpSatConvertSToU:
+    case SpvOpSatConvertUToS:
+       dest->def = vtn_handle_convert(b, opcode, dest_val, dest_type,
+-                                     vtn_src[0]->type, src[0]);
++                                     src_types[0], src[0]);
+       break;
+ 
+    case SpvOpBitFieldInsert:
+@@ -1049,11 +981,6 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+             continue;
+          if (src_bit_size != src[i]->bit_size) {
+             assert(src_bit_size == 32);
+-            /* Convert the Shift, Offset and Count  operands to 32 bits, which is the bitsize
+-             * supported by the NIR instructions. See discussion here:
+-             *
+-             * https://lists.freedesktop.org/archives/mesa-dev/2018-April/193026.html
+-             */
+             src[i] = nir_u2u32(&b->nb, src[i]);
+          }
+       }
+@@ -1073,9 +1000,6 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+       break;
+ 
+    case SpvOpBitCount: {
+-      /* bit_count always returns int32, but the SPIR-V opcode just says the return
+-       * value needs to be big enough to store the number of bits.
+-       */
+       dest->def = nir_u2uN(&b->nb, nir_bit_count(&b->nb, src[0]), glsl_get_bit_size(dest_type));
+       break;
+    }
+@@ -1089,50 +1013,50 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+       UNREACHABLE("Should have called vtn_handle_integer_dot instead.");
+ 
+    case SpvOpFDot2MixAcc32VALVE: {
+-      vtn_assert(glsl_get_base_type(vtn_src[2]->type) == GLSL_TYPE_FLOAT);
+-      if (glsl_get_base_type(vtn_src[0]->type) == GLSL_TYPE_FLOAT16) {
+-         vtn_assert(glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_FLOAT16);
++      vtn_assert(glsl_get_base_type(src_types[2]) == GLSL_TYPE_FLOAT);
++      if (glsl_get_base_type(src_types[0]) == GLSL_TYPE_FLOAT16) {
++         vtn_assert(glsl_get_base_type(src_types[1]) == GLSL_TYPE_FLOAT16);
+          dest->def = nir_f16dot2_fadd(&b->nb, src[0], src[1], src[2]);
+       } else {
+-         vtn_assert(glsl_get_base_type(vtn_src[0]->type) == GLSL_TYPE_BFLOAT16);
+-         vtn_assert(glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_BFLOAT16);
++         vtn_assert(glsl_get_base_type(src_types[0]) == GLSL_TYPE_BFLOAT16);
++         vtn_assert(glsl_get_base_type(src_types[1]) == GLSL_TYPE_BFLOAT16);
+          dest->def = nir_bfdot2_fadd(&b->nb, src[0], src[1], src[2]);
+       }
+       break;
+    }
+ 
+    case SpvOpFDot2MixAcc16VALVE: {
+-      if (glsl_get_base_type(vtn_src[0]->type) == GLSL_TYPE_FLOAT16) {
+-         vtn_assert(glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_FLOAT16);
+-         vtn_assert(glsl_get_base_type(vtn_src[2]->type) == GLSL_TYPE_FLOAT16);
++      if (glsl_get_base_type(src_types[0]) == GLSL_TYPE_FLOAT16) {
++         vtn_assert(glsl_get_base_type(src_types[1]) == GLSL_TYPE_FLOAT16);
++         vtn_assert(glsl_get_base_type(src_types[2]) == GLSL_TYPE_FLOAT16);
+          dest->def = nir_f16dot2_fadd(&b->nb, src[0], src[1], src[2]);
+       } else {
+-         vtn_assert(glsl_get_base_type(vtn_src[0]->type) == GLSL_TYPE_BFLOAT16);
+-         vtn_assert(glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_BFLOAT16);
+-         vtn_assert(glsl_get_base_type(vtn_src[2]->type) == GLSL_TYPE_BFLOAT16);
++         vtn_assert(glsl_get_base_type(src_types[0]) == GLSL_TYPE_BFLOAT16);
++         vtn_assert(glsl_get_base_type(src_types[1]) == GLSL_TYPE_BFLOAT16);
++         vtn_assert(glsl_get_base_type(src_types[2]) == GLSL_TYPE_BFLOAT16);
+          dest->def = nir_bfdot2_bfadd(&b->nb, src[0], src[1], src[2]);
+       }
+       break;
+    }
+ 
+    case SpvOpFDot4MixAcc32VALVE: {
+-      vtn_assert(glsl_get_base_type(vtn_src[2]->type) == GLSL_TYPE_FLOAT);
++      vtn_assert(glsl_get_base_type(src_types[2]) == GLSL_TYPE_FLOAT);
+       src[0] = nir_pack_32_4x8(&b->nb, src[0]);
+       src[1] = nir_pack_32_4x8(&b->nb, src[1]);
+ 
+-      if (glsl_get_base_type(vtn_src[0]->type) == GLSL_TYPE_FLOAT_E4M3FN) {
+-         if (glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_FLOAT_E4M3FN) {
++      if (glsl_get_base_type(src_types[0]) == GLSL_TYPE_FLOAT_E4M3FN) {
++         if (glsl_get_base_type(src_types[1]) == GLSL_TYPE_FLOAT_E4M3FN) {
+             dest->def = nir_e4m3fn_dot4_fadd(&b->nb, src[0], src[1], src[2]);
+          } else {
+-            vtn_assert(glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_FLOAT_E5M2);
++            vtn_assert(glsl_get_base_type(src_types[1]) == GLSL_TYPE_FLOAT_E5M2);
+             dest->def = nir_e4m3fn_e5m2_dot4_fadd(&b->nb, src[0], src[1], src[2]);
+          }
+       } else {
+-         vtn_assert(glsl_get_base_type(vtn_src[0]->type) == GLSL_TYPE_FLOAT_E5M2);
+-         if (glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_FLOAT_E4M3FN) {
++         vtn_assert(glsl_get_base_type(src_types[0]) == GLSL_TYPE_FLOAT_E5M2);
++         if (glsl_get_base_type(src_types[1]) == GLSL_TYPE_FLOAT_E4M3FN) {
+             dest->def = nir_e4m3fn_e5m2_dot4_fadd(&b->nb, src[1], src[0], src[2]);
+          } else {
+-            vtn_assert(glsl_get_base_type(vtn_src[1]->type) == GLSL_TYPE_FLOAT_E5M2);
++            vtn_assert(glsl_get_base_type(src_types[1]) == GLSL_TYPE_FLOAT_E5M2);
+             dest->def = nir_e5m2_dot4_fadd(&b->nb, src[0], src[1], src[2]);
+          }
+       }
+@@ -1190,6 +1114,180 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
+       /* Do nothing. */
+       break;
+    }
++}
++
++static bool
++vtn_type_is_long_vec_struct(const struct glsl_type *type)
++{
++   return glsl_type_is_struct_or_ifc(type) && glsl_get_length(type) > 0 &&
++          glsl_type_is_array(glsl_get_struct_field(type, 0));
++}
++
++void
++vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
++               const uint32_t *w, unsigned count)
++{
++   struct vtn_value *dest_val = vtn_untyped_value(b, w[2]);
++   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
++
++   vtn_handle_fp_fast_math(b, dest_val, vtn_untyped_value(b, w[3]));
++
++   if (glsl_type_is_cmat(dest_type)) {
++      vtn_handle_cooperative_alu(b, dest_val, dest_type, opcode, w, count);
++      b->nb.fp_math_ctrl = nir_fp_fast_math;
++      return;
++   }
++
++   const unsigned num_inputs = count - 3;
++   struct vtn_ssa_value *vtn_src[4] = { NULL, };
++
++   vtn_collect_ssa_sources(b, &w[3], vtn_src, num_inputs);
++
++   const bool mediump_16bit = vtn_alu_op_mediump_16bit(b, opcode, dest_val);
++   if (mediump_16bit)
++      vtn_downconvert_ssa_sources(b, vtn_src, num_inputs);
++
++   if (glsl_type_is_matrix(vtn_src[0]->type) ||
++       (num_inputs >= 2 && glsl_type_is_matrix(vtn_src[1]->type))) {
++      struct vtn_ssa_value *dest = vtn_handle_matrix_alu(b, opcode, vtn_src[0], vtn_src[1]);
++
++      if (mediump_16bit)
++         dest = vtn_mediump_upconvert_value(b, dest);
++
++      vtn_push_ssa_value(b, w[2], dest);
++      b->nb.fp_math_ctrl = nir_fp_fast_math;
++      return;
++   }
++
++   struct vtn_ssa_value *dest = vtn_create_ssa_value(b, dest_type);
++   bool long_vec = glsl_type_is_array(dest_type) ||
++                   vtn_type_is_long_vec_struct(dest_type);
++   for (unsigned i = 0; i < num_inputs; i++)
++      long_vec |= glsl_type_is_array(vtn_src[i]->type);
++
++   if (long_vec) {
++      if (opcode == SpvOpAny) {
++         unsigned elems = glsl_get_length(vtn_src[0]->type);
++         nir_def *acc = vtn_src[0]->elems[0]->def;
++         for (unsigned i = 1; i < elems; i++)
++            acc = nir_ior(&b->nb, acc, vtn_src[0]->elems[i]->def);
++         dest->def = acc;
++      } else if (opcode == SpvOpAll) {
++         unsigned elems = glsl_get_length(vtn_src[0]->type);
++         nir_def *acc = vtn_src[0]->elems[0]->def;
++         for (unsigned i = 1; i < elems; i++)
++            acc = nir_iand(&b->nb, acc, vtn_src[0]->elems[i]->def);
++         dest->def = acc;
++      } else if (opcode == SpvOpDot) {
++         unsigned elems = glsl_get_length(vtn_src[0]->type);
++         nir_def *acc = nir_fmul(&b->nb, vtn_src[0]->elems[0]->def,
++                                 vtn_src[1]->elems[0]->def);
++         for (unsigned i = 1; i < elems; i++) {
++            acc = nir_fadd(&b->nb, acc,
++                           nir_fmul(&b->nb, vtn_src[0]->elems[i]->def,
++                                    vtn_src[1]->elems[i]->def));
++         }
++         dest->def = acc;
++      } else if (opcode == SpvOpVectorTimesScalar) {
++         unsigned elems = glsl_get_length(dest_type);
++         for (unsigned i = 0; i < elems; i++) {
++            dest->elems[i]->def = nir_fmul(&b->nb, vtn_src[0]->elems[i]->def,
++                                           vtn_src[1]->def);
++         }
++      } else if (vtn_type_is_long_vec_struct(dest_type)) {
++         unsigned elems = glsl_get_length(glsl_get_struct_field(dest_type, 0));
++         const struct glsl_type *src_elem_types[4] = { NULL, };
++         for (unsigned k = 0; k < num_inputs; k++)
++            src_elem_types[k] = glsl_get_array_element(vtn_src[k]->type);
++         const struct glsl_type *elem_field0 =
++            glsl_get_array_element(glsl_get_struct_field(dest_type, 0));
++         const struct glsl_type *elem_field1 =
++            glsl_get_array_element(glsl_get_struct_field(dest_type, 1));
++         struct glsl_struct_field fields[2] = {
++            { .type = elem_field0, .name = "elem0" },
++            { .type = elem_field1, .name = "elem1" },
++         };
++         const struct glsl_type *elem_struct_type =
++            glsl_struct_type(fields, 2, "long_alu_struct", false);
++         struct vtn_ssa_value elem0 = { .type = elem_field0 };
++         struct vtn_ssa_value elem1 = { .type = elem_field1 };
++         struct vtn_ssa_value *pair[2] = { &elem0, &elem1 };
++         struct vtn_ssa_value elem_dest = {
++            .type = elem_struct_type,
++            .elems = pair,
++         };
++         for (unsigned i = 0; i < elems; i++) {
++            nir_def *elem_src[4] = { NULL, };
++            for (unsigned k = 0; k < num_inputs; k++)
++               elem_src[k] = vtn_src[k]->elems[i]->def;
++            vtn_emit_alu_elem(b, opcode, dest_val, elem_struct_type,
++                              src_elem_types, elem_src, &elem_dest);
++            dest->elems[0]->elems[i]->def = elem0.def;
++            dest->elems[1]->elems[i]->def = elem1.def;
++         }
++      } else {
++         unsigned elems = glsl_get_length(dest_type);
++         const struct glsl_type *elem_dest_type = glsl_get_array_element(dest_type);
++         const struct glsl_type *src_elem_types[4] = { NULL, };
++         for (unsigned k = 0; k < num_inputs; k++) {
++            src_elem_types[k] = glsl_type_is_array(vtn_src[k]->type)
++               ? glsl_get_array_element(vtn_src[k]->type)
++               : vtn_src[k]->type;
++         }
++         for (unsigned i = 0; i < elems; i++) {
++            nir_def *elem_src[4] = { NULL, };
++            for (unsigned k = 0; k < num_inputs; k++) {
++               elem_src[k] = glsl_type_is_array(vtn_src[k]->type)
++                  ? vtn_src[k]->elems[i]->def
++                  : vtn_src[k]->def;
++            }
++            vtn_emit_alu_elem(b, opcode, dest_val, elem_dest_type,
++                              src_elem_types, elem_src, dest->elems[i]);
++         }
++      }
++
++      if (mediump_16bit)
++         dest = vtn_mediump_upconvert_value(b, dest);
++      vtn_push_ssa_value(b, w[2], dest);
++      b->nb.fp_math_ctrl = nir_fp_fast_math;
++      return;
++   }
++
++   nir_def *src[4] = { NULL, };
++   const struct glsl_type *src_types[4] = { NULL, };
++   for (unsigned i = 0; i < num_inputs; i++) {
++      vtn_assert(glsl_type_is_vector_or_scalar(vtn_src[i]->type));
++      src[i] = vtn_src[i]->def;
++      src_types[i] = vtn_src[i]->type;
++   }
++
++   switch (opcode) {
++   case SpvOpAny:
++      dest->def = nir_bany(&b->nb, src[0]);
++      break;
++
++   case SpvOpAll:
++      dest->def = nir_ball(&b->nb, src[0]);
++      break;
++
++   case SpvOpOuterProduct: {
++      for (unsigned i = 0; i < src[1]->num_components; i++) {
++         dest->elems[i]->def =
++            nir_fmul(&b->nb, src[0], nir_channel(&b->nb, src[1], i));
++      }
++      break;
++   }
++
++   case SpvOpDot:
++      dest->def = glsl_type_is_bfloat_16(dest_type) ?
++         nir_bfdot(&b->nb, src[0], src[1]) :
++         nir_fdot(&b->nb, src[0], src[1]);
++      break;
++
++   default:
++      vtn_emit_alu_elem(b, opcode, dest_val, dest_type, src_types, src, dest);
++      break;
++   }
+ 
+    if (mediump_16bit)
+       dest = vtn_mediump_upconvert_value(b, dest);
+@@ -1496,6 +1594,60 @@ vtn_handle_bitcast(struct vtn_builder *b, const uint32_t *w, unsigned count)
+       return;
+    }
+ 
++   struct vtn_type *src_vtype = vtn_get_value_type(b, w[3]);
++   if (glsl_type_is_array(type->type) || glsl_type_is_array(src_vtype->type)) {
++      struct vtn_ssa_value *src_ssa = vtn_ssa_value(b, w[3]);
++      unsigned src_len = src_vtype->length;
++      unsigned src_bits = glsl_type_is_array(src_vtype->type)
++         ? glsl_get_bit_size(glsl_get_array_element(src_vtype->type))
++         : glsl_get_bit_size(src_vtype->type);
++      unsigned dst_len = type->length;
++      unsigned dst_bits = glsl_type_is_array(type->type)
++         ? glsl_get_bit_size(glsl_get_array_element(type->type))
++         : glsl_get_bit_size(type->type);
++
++      vtn_fail_if(src_len * src_bits != dst_len * dst_bits,
++                  "Source (%%%u) and destination (%%%u) of OpBitcast must have "
++                  "the same total number of bits", w[3], w[2]);
++
++      nir_def **src_elems = vtn_alloc_array(b, nir_def *, src_len);
++      if (glsl_type_is_vector_or_scalar(src_ssa->type)) {
++         for (unsigned i = 0; i < src_len; i++)
++            src_elems[i] = nir_channel(&b->nb, src_ssa->def, i);
++      } else {
++         for (unsigned i = 0; i < src_len; i++)
++            src_elems[i] = src_ssa->elems[i]->def;
++      }
++
++      nir_def **dst_elems = vtn_alloc_array(b, nir_def *, dst_len);
++      if (src_bits == dst_bits) {
++         memcpy(dst_elems, src_elems, dst_len * sizeof(nir_def *));
++      } else if (src_bits > dst_bits) {
++         unsigned k = src_bits / dst_bits;
++         for (unsigned i = 0; i < src_len; i++) {
++            nir_def *unpacked = nir_bitcast_vector(&b->nb, src_elems[i], dst_bits);
++            for (unsigned j = 0; j < k; j++)
++               dst_elems[i * k + j] = nir_channel(&b->nb, unpacked, j);
++         }
++      } else {
++         unsigned k = dst_bits / src_bits;
++         for (unsigned i = 0; i < dst_len; i++) {
++            nir_def *vec = nir_vec(&b->nb, &src_elems[i * k], k);
++            dst_elems[i] = nir_bitcast_vector(&b->nb, vec, dst_bits);
++         }
++      }
++
++      struct vtn_ssa_value *dest = vtn_create_ssa_value(b, type->type);
++      if (glsl_type_is_vector_or_scalar(dest->type)) {
++         dest->def = nir_vec(&b->nb, dst_elems, dst_len);
++      } else {
++         for (unsigned i = 0; i < dst_len; i++)
++            dest->elems[i]->def = dst_elems[i];
++      }
++      vtn_push_ssa_value(b, w[2], dest);
++      return;
++   }
++
+    struct nir_def *src = vtn_get_nir_ssa(b, w[3]);
+ 
+    vtn_fail_if(src->num_components * src->bit_size !=
+diff --git a/src/compiler/spirv/vtn_constants.c b/src/compiler/spirv/vtn_constants.c
+index cfc206a..7d0e54d 100644
+--- a/src/compiler/spirv/vtn_constants.c
++++ b/src/compiler/spirv/vtn_constants.c
+@@ -17,7 +17,6 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
+ 
+    switch (type->base_type) {
+    case vtn_base_type_scalar:
+-   case vtn_base_type_vector:
+    case vtn_base_type_cooperative_matrix:
+       c->is_null_constant = true;
+       /* Nothing to do here.  It's already initialized to zero */
+@@ -46,6 +45,13 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
+       /* For those we have to return something but it doesn't matter what. */
+       break;
+ 
++   case vtn_base_type_vector:
++      if (!glsl_type_is_array(type->type)) {
++         c->is_null_constant = true;
++         /* Nothing to do here.  It's already initialized to zero */
++         break;
++      }
++      FALLTHROUGH;
+    case vtn_base_type_matrix:
+    case vtn_base_type_array:
+       vtn_assert(type->length > 0);
+@@ -287,8 +293,13 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
+ 
+             switch (type->base_type) {
+             case vtn_base_type_vector:
+-               elem = w[i];
+-               type = type->array_element;
++               if (glsl_type_is_array(type->type)) {
++                  c = &(*c)->elements[w[i]];
++                  type = type->array_element;
++               } else {
++                  elem = w[i];
++                  type = type->array_element;
++               }
+                break;
+ 
+             case vtn_base_type_matrix:
+@@ -334,12 +345,28 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
+ 
+    case SpvOpSelect: {
+       struct vtn_value *cond = vtn_value(b, w[4], vtn_value_type_constant);
+-      vtn_fail_if(!glsl_type_is_boolean(cond->type->type),
++      vtn_fail_if(!glsl_type_is_boolean(glsl_without_array(cond->type->type)),
+                   "Condition of OpSelect must be a Boolean");
+ 
+       if (glsl_type_is_scalar(cond->type->type)) {
+          const uint32_t obj = cond->constant->values[0].b ? w[5] : w[6];
+          val->constant = vtn_value(b, obj, vtn_value_type_constant)->constant;
++      } else if (glsl_type_is_array(cond->type->type)) {
++         vtn_fail_if(glsl_get_length(cond->type->type) != val->type->length,
++                     "Vector Condition of OpSelect must have the same "
++                     "number of components as the Result Type");
++         nir_constant *c1 = vtn_value(b, w[5], vtn_value_type_constant)->constant;
++         nir_constant *c2 = vtn_value(b, w[6], vtn_value_type_constant)->constant;
++         unsigned elems = val->type->length;
++         val->constant->num_elements = elems;
++         val->constant->elements = ralloc_array(val->constant, nir_constant *, elems);
++         val->constant->is_null_constant = true;
++         for (unsigned i = 0; i < elems; i++) {
++            nir_constant *sel = cond->constant->elements[i]->values[0].b ?
++               c1->elements[i] : c2->elements[i];
++            val->constant->elements[i] = nir_constant_clone(sel, val->constant);
++            val->constant->is_null_constant &= val->constant->elements[i]->is_null_constant;
++         }
+       } else {
+          vtn_fail_if(glsl_get_vector_elements(cond->type->type) !=
+                      glsl_get_vector_elements(val->type->type),
+@@ -635,9 +662,15 @@ vtn_handle_constants(struct vtn_builder *b, SpvOp opcode,
+ 
+       switch (val->type->base_type) {
+       case vtn_base_type_vector: {
+-         assert(glsl_type_is_vector(val->type->type));
+-         for (unsigned i = 0; i < elem_count; i++)
+-            val->constant->values[i] = elems[i]->values[0];
++         if (glsl_type_is_array(val->type->type)) {
++            ralloc_steal(val->constant, elems);
++            val->constant->num_elements = elem_count;
++            val->constant->elements = elems;
++         } else {
++            assert(glsl_type_is_vector_or_scalar(val->type->type));
++            for (unsigned i = 0; i < elem_count; i++)
++               val->constant->values[i] = elems[i]->values[0];
++         }
+          break;
+       }
+ 
+diff --git a/src/compiler/spirv/vtn_glsl450.c b/src/compiler/spirv/vtn_glsl450.c
+index a0e53bb..db306d4 100644
+--- a/src/compiler/spirv/vtn_glsl450.c
++++ b/src/compiler/spirv/vtn_glsl450.c
+@@ -186,136 +186,94 @@ vtn_nir_alu_op_for_spirv_glsl_opcode(struct vtn_builder *b,
+ 
+ #define NIR_IMM_FP(n, v) (nir_imm_floatN_t(n, v, src[0]->bit_size))
+ 
+-static void
+-handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+-                   const uint32_t *w, unsigned count)
++static nir_def *
++long_dot(struct nir_builder *nb, struct vtn_ssa_value *a, struct vtn_ssa_value *b_val)
+ {
+-   struct nir_builder *nb = &b->nb;
+-   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
+-
+-   const bool mediump_16bit =
+-      vtn_value_needs_mediump_16bit(b, vtn_untyped_value(b, w[2]));
+-
+-   unsigned num_inputs = count - 5;
+-   struct vtn_ssa_value *vtn_src[3] = {0};
+-   vtn_collect_ssa_sources(b, &w[5], vtn_src, num_inputs);
+-   if (mediump_16bit)
+-      vtn_downconvert_ssa_sources(b, vtn_src, num_inputs);
+-
+-   nir_def *src[3] = { NULL, };
+-   for (unsigned i = 0; i < num_inputs; i++)
+-      src[i] = vtn_src[i]->def;
++   unsigned elems = glsl_get_length(a->type);
++   nir_def *acc = nir_fmul(nb, a->elems[0]->def, b_val->elems[0]->def);
++   for (unsigned i = 1; i < elems; i++)
++      acc = nir_fadd(nb, acc, nir_fmul(nb, a->elems[i]->def, b_val->elems[i]->def));
++   return acc;
++}
+ 
+-   struct vtn_ssa_value *dest = vtn_create_ssa_value(b, dest_type);
++static nir_def *
++handle_glsl450_alu_def(struct vtn_builder *b, enum GLSLstd450 entrypoint,
++                       nir_def **src)
++{
++   struct nir_builder *nb = &b->nb;
+ 
+    switch (entrypoint) {
+    case GLSLstd450Radians:
+-      dest->def = nir_radians(nb, src[0]);
+-      break;
++      return nir_radians(nb, src[0]);
+    case GLSLstd450Degrees:
+-      dest->def = nir_degrees(nb, src[0]);
+-      break;
++      return nir_degrees(nb, src[0]);
+    case GLSLstd450Tan:
+-      dest->def = nir_ftan(nb, src[0]);
+-      break;
++      return nir_ftan(nb, src[0]);
+ 
+    case GLSLstd450Step: {
+-      /* The SPIR-V Extended Instructions for GLSL spec says:
+-       *
+-       *    Result is 0.0 if x < edge; otherwise result is 1.0.
+-       *
+-       * Here src[1] is x, and src[0] is edge.  The direct implementation is
+-       *
+-       *    bcsel(src[1] < src[0], 0.0, 1.0)
+-       *
+-       * This is effectively b2f(!(src1 < src0)).  Previously this was
+-       * implemented using sge(src1, src0), but that produces incorrect
+-       * results for NaN.  Instead, we use the identity b2f(!x) = 1 - b2f(x).
+-       */
+       const unsigned save_math_ctrl = nb->fp_math_ctrl;
+       nb->fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
+ 
+       nir_def *cmp = nir_slt(nb, src[1], src[0]);
+ 
+       nb->fp_math_ctrl = save_math_ctrl;
+-      dest->def = nir_fsub_imm(nb, 1.0f, cmp);
+-      break;
++      return nir_fsub_imm(nb, 1.0f, cmp);
+    }
+ 
+    case GLSLstd450Length:
+-      dest->def = nir_fast_length(nb, src[0]);
+-      break;
++      return nir_fast_length(nb, src[0]);
+    case GLSLstd450Distance:
+-      dest->def = nir_fast_distance(nb, src[0], src[1]);
+-      break;
++      return nir_fast_distance(nb, src[0], src[1]);
+    case GLSLstd450Normalize:
+-      dest->def = nir_fast_normalize(nb, src[0]);
+-      break;
++      return nir_fast_normalize(nb, src[0]);
+ 
+    case GLSLstd450Exp:
+-      dest->def = nir_fexp(nb, src[0]);
+-      break;
++      return nir_fexp(nb, src[0]);
+ 
+    case GLSLstd450Log:
+-      dest->def = nir_flog(nb, src[0]);
+-      break;
++      return nir_flog(nb, src[0]);
+ 
+    case GLSLstd450FClamp: {
+-      /* We don't have to preserve infinities according to the VK spec,
+-       * but games break without it. Both Unity and Unreal Engine
+-       * are affected.
+-       */
+       const unsigned save_math_ctrl = nb->fp_math_ctrl;
+       b->nb.fp_math_ctrl = nir_fp_preserve_inf;
+       if (b->options->workarounds.force_nan_preserve_min_max)
+          b->nb.fp_math_ctrl |= nir_fp_preserve_nan;
+ 
+-      dest->def = nir_fclamp(nb, src[0], src[1], src[2]);
++      nir_def *res = nir_fclamp(nb, src[0], src[1], src[2]);
+ 
+       nb->fp_math_ctrl = save_math_ctrl;
+-      break;
++      return res;
+    }
+    case GLSLstd450NClamp: {
+       const unsigned save_math_ctrl = nb->fp_math_ctrl;
+       nb->fp_math_ctrl |= nir_fp_preserve_nan | nir_fp_preserve_inf;
+ 
+-      dest->def = nir_fclamp(nb, src[0], src[1], src[2]);
++      nir_def *res = nir_fclamp(nb, src[0], src[1], src[2]);
+ 
+       nb->fp_math_ctrl = save_math_ctrl;
+-      break;
++      return res;
+    }
+    case GLSLstd450UClamp:
+-      dest->def = nir_uclamp(nb, src[0], src[1], src[2]);
+-      break;
++      return nir_uclamp(nb, src[0], src[1], src[2]);
+    case GLSLstd450SClamp:
+-      dest->def = nir_iclamp(nb, src[0], src[1], src[2]);
+-      break;
++      return nir_iclamp(nb, src[0], src[1], src[2]);
+ 
+-   case GLSLstd450Cross: {
+-      dest->def = nir_cross3(nb, src[0], src[1]);
+-      break;
+-   }
++   case GLSLstd450Cross:
++      return nir_cross3(nb, src[0], src[1]);
+ 
+-   case GLSLstd450SmoothStep: {
+-      dest->def = nir_smoothstep(nb, src[0], src[1], src[2]);
+-      break;
+-   }
++   case GLSLstd450SmoothStep:
++      return nir_smoothstep(nb, src[0], src[1], src[2]);
+ 
+    case GLSLstd450FaceForward:
+-      dest->def =
+-         nir_bcsel(nb, nir_flt(nb, nir_fdot(nb, src[2], src[1]),
++      return nir_bcsel(nb, nir_flt(nb, nir_fdot(nb, src[2], src[1]),
+                                    NIR_IMM_FP(nb, 0.0)),
+                        src[0], nir_fneg(nb, src[0]));
+-      break;
+ 
+    case GLSLstd450Reflect:
+-      /* I - 2 * dot(N, I) * N */
+-      dest->def =
+-         nir_a_minus_bc(nb, src[0],
++      return nir_a_minus_bc(nb, src[0],
+                             src[1],
+                             nir_fmul(nb, nir_fdot(nb, src[0], src[1]),
+                                          NIR_IMM_FP(nb, 2.0)));
+-      break;
+ 
+    case GLSLstd450Refract: {
+       nir_def *I = src[0];
+@@ -324,19 +282,11 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+       nir_def *n_dot_i = nir_fdot(nb, N, I);
+       nir_def *one = NIR_IMM_FP(nb, 1.0);
+       nir_def *zero = NIR_IMM_FP(nb, 0.0);
+-      /* According to the SPIR-V and GLSL specs, eta is always a float
+-       * regardless of the type of the other operands. However in practice it
+-       * seems that if you try to pass it a float then glslang will just
+-       * promote it to a double and generate invalid SPIR-V. In order to
+-       * support a hypothetical fixed version of glslang we’ll promote eta to
+-       * double if the other operands are double also.
+-       */
+       if (I->bit_size != eta->bit_size) {
+          eta = nir_type_convert(nb, eta, nir_type_float,
+                                 nir_type_float | I->bit_size,
+                                 nir_rounding_mode_undef);
+       }
+-      /* k = 1.0 - eta * eta * (1.0 - dot(N, I) * dot(N, I)) */
+       nir_def *k =
+          nir_a_minus_bc(nb, one, eta,
+                             nir_fmul(nb, eta, nir_a_minus_bc(nb, one, n_dot_i, n_dot_i)));
+@@ -344,66 +294,47 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+          nir_a_minus_bc(nb, nir_fmul(nb, eta, I),
+                             nir_ffma_weak(nb, eta, n_dot_i, nir_fsqrt(nb, k)),
+                             N);
+-      /* XXX: bcsel, or if statement? */
+-      dest->def = nir_bcsel(nb, nir_flt(nb, k, zero), zero, result);
+-      break;
++      return nir_bcsel(nb, nir_flt(nb, k, zero), zero, result);
+    }
+ 
+    case GLSLstd450Sinh:
+-      /* 0.5 * (e^x - e^(-x)) */
+-      dest->def =
+-         nir_fmul_imm(nb, nir_fsub(nb, nir_fexp(nb, src[0]),
++      return nir_fmul_imm(nb, nir_fsub(nb, nir_fexp(nb, src[0]),
+                                        nir_fexp(nb, nir_fneg(nb, src[0]))),
+                           0.5f);
+-      break;
+ 
+    case GLSLstd450Cosh:
+-      /* 0.5 * (e^x + e^(-x)) */
+-      dest->def =
+-         nir_fmul_imm(nb, nir_fadd(nb, nir_fexp(nb, src[0]),
++      return nir_fmul_imm(nb, nir_fadd(nb, nir_fexp(nb, src[0]),
+                                        nir_fexp(nb, nir_fneg(nb, src[0]))),
+                           0.5f);
+-      break;
+ 
+-   case GLSLstd450Tanh: {
+-      dest->def = b->shader->options->has_tanh ?
+-                     nir_ftanh(&b->nb, src[0]) :
+-                     nir_tanh_emulated(nb, src[0]);
+-      break;
+-   }
++   case GLSLstd450Tanh:
++      return b->shader->options->has_tanh ?
++         nir_ftanh(&b->nb, src[0]) :
++         nir_tanh_emulated(nb, src[0]);
+ 
+    case GLSLstd450Asinh:
+-      dest->def = nir_fmul(nb, nir_fsign(nb, src[0]),
++      return nir_fmul(nb, nir_fsign(nb, src[0]),
+          nir_flog(nb, nir_fadd(nb, nir_fabs(nb, src[0]),
+                       nir_fsqrt(nb, nir_ffma_weak_imm2(nb, src[0], src[0], 1.0f)))));
+-      break;
+    case GLSLstd450Acosh:
+-      dest->def = nir_flog(nb, nir_fadd(nb, src[0],
++      return nir_flog(nb, nir_fadd(nb, src[0],
+          nir_fsqrt(nb, nir_ffma_weak_imm2(nb, src[0], src[0], -1.0f))));
+-      break;
+-   case GLSLstd450Atanh: {
+-      dest->def =
+-         nir_fmul_imm(nb, nir_flog(nb, nir_fdiv(nb, nir_fadd_imm(nb, src[0], 1.0),
++   case GLSLstd450Atanh:
++      return nir_fmul_imm(nb, nir_flog(nb, nir_fdiv(nb, nir_fadd_imm(nb, src[0], 1.0),
+                                        nir_fsub_imm(nb, 1.0, src[0]))),
+                           0.5f);
+-      break;
+-   }
+ 
+    case GLSLstd450Asin:
+-      dest->def = nir_asin(nb, src[0]);
+-      break;
++      return nir_asin(nb, src[0]);
+ 
+    case GLSLstd450Acos:
+-      dest->def = nir_acos(nb, src[0]);
+-      break;
++      return nir_acos(nb, src[0]);
+ 
+    case GLSLstd450Atan:
+-      dest->def = nir_atan(nb, src[0]);
+-      break;
++      return nir_atan(nb, src[0]);
+ 
+    case GLSLstd450Atan2:
+-      dest->def = nir_atan2(nb, src[0], src[1]);
+-      break;
++      return nir_atan2(nb, src[0], src[1]);
+ 
+    case GLSLstd450Ldexp: {
+       nir_def *exp = src[1];
+@@ -413,8 +344,7 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+                                    nir_imm_intN_t(nb, INT32_MAX, 64));
+       }
+ 
+-      dest->def = nir_ldexp(nb, src[0], nir_i2i32(nb, exp));
+-      break;
++      return nir_ldexp(nb, src[0], nir_i2i32(nb, exp));
+    }
+ 
+    default: {
+@@ -423,9 +353,101 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
+       unsigned extra_fp_math_ctrl;
+       nir_op op = vtn_nir_alu_op_for_spirv_glsl_opcode(b, entrypoint, execution_mode, &extra_fp_math_ctrl);
+       b->nb.fp_math_ctrl |= extra_fp_math_ctrl;
+-      dest->def = nir_build_alu(&b->nb, op, src[0], src[1], src[2], NULL);
+-      break;
++      return nir_build_alu(&b->nb, op, src[0], src[1], src[2], NULL);
++   }
+    }
++}
++
++static void
++handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
++                   const uint32_t *w, unsigned count)
++{
++   struct nir_builder *nb = &b->nb;
++   const struct glsl_type *dest_type = vtn_get_type(b, w[1])->type;
++
++   const bool mediump_16bit =
++      vtn_value_needs_mediump_16bit(b, vtn_untyped_value(b, w[2]));
++
++   unsigned num_inputs = count - 5;
++   struct vtn_ssa_value *vtn_src[3] = {0};
++   vtn_collect_ssa_sources(b, &w[5], vtn_src, num_inputs);
++   if (mediump_16bit)
++      vtn_downconvert_ssa_sources(b, vtn_src, num_inputs);
++
++   struct vtn_ssa_value *dest = vtn_create_ssa_value(b, dest_type);
++   bool long_vec = glsl_type_is_array(dest_type);
++   for (unsigned i = 0; i < num_inputs; i++)
++      long_vec |= glsl_type_is_array(vtn_src[i]->type);
++
++   if (long_vec) {
++      if (entrypoint == GLSLstd450Length) {
++         dest->def = nir_fsqrt(nb, long_dot(nb, vtn_src[0], vtn_src[0]));
++      } else if (entrypoint == GLSLstd450Distance) {
++         unsigned elems = glsl_get_length(vtn_src[0]->type);
++         nir_def *acc = nir_imm_floatN_t(nb, 0.0, vtn_src[0]->elems[0]->def->bit_size);
++         for (unsigned i = 0; i < elems; i++) {
++            nir_def *d = nir_fsub(nb, vtn_src[0]->elems[i]->def,
++                                  vtn_src[1]->elems[i]->def);
++            acc = nir_fadd(nb, acc, nir_fmul(nb, d, d));
++         }
++         dest->def = nir_fsqrt(nb, acc);
++      } else if (entrypoint == GLSLstd450Normalize) {
++         unsigned elems = glsl_get_length(dest_type);
++         nir_def *scale = nir_frsq(nb, long_dot(nb, vtn_src[0], vtn_src[0]));
++         for (unsigned i = 0; i < elems; i++)
++            dest->elems[i]->def = nir_fmul(nb, vtn_src[0]->elems[i]->def, scale);
++      } else if (entrypoint == GLSLstd450FaceForward) {
++         unsigned elems = glsl_get_length(dest_type);
++         nir_def *dot = long_dot(nb, vtn_src[2], vtn_src[1]);
++         nir_def *cond = nir_flt(nb, dot, nir_imm_floatN_t(nb, 0.0, dot->bit_size));
++         for (unsigned i = 0; i < elems; i++) {
++            nir_def *elem = vtn_src[0]->elems[i]->def;
++            dest->elems[i]->def = nir_bcsel(nb, cond, elem, nir_fneg(nb, elem));
++         }
++      } else if (entrypoint == GLSLstd450Reflect) {
++         unsigned elems = glsl_get_length(dest_type);
++         nir_def *dot2 = nir_fmul_imm(nb, long_dot(nb, vtn_src[0], vtn_src[1]), 2.0);
++         for (unsigned i = 0; i < elems; i++) {
++            dest->elems[i]->def = nir_a_minus_bc(nb, vtn_src[0]->elems[i]->def,
++                                                 vtn_src[1]->elems[i]->def, dot2);
++         }
++      } else if (entrypoint == GLSLstd450Refract) {
++         unsigned elems = glsl_get_length(dest_type);
++         nir_def *eta = vtn_src[2]->def;
++         nir_def *n_dot_i = long_dot(nb, vtn_src[1], vtn_src[0]);
++         if (n_dot_i->bit_size != eta->bit_size) {
++            eta = nir_type_convert(nb, eta, nir_type_float,
++                                   nir_type_float | n_dot_i->bit_size,
++                                   nir_rounding_mode_undef);
++         }
++         nir_def *one = nir_imm_floatN_t(nb, 1.0, n_dot_i->bit_size);
++         nir_def *zero = nir_imm_floatN_t(nb, 0.0, n_dot_i->bit_size);
++         nir_def *k = nir_a_minus_bc(nb, one, eta,
++            nir_fmul(nb, eta, nir_a_minus_bc(nb, one, n_dot_i, n_dot_i)));
++         nir_def *n_scale = nir_ffma_weak(nb, eta, n_dot_i, nir_fsqrt(nb, k));
++         nir_def *neg_k = nir_flt(nb, k, zero);
++         for (unsigned i = 0; i < elems; i++) {
++            nir_def *r = nir_a_minus_bc(nb, nir_fmul(nb, eta, vtn_src[0]->elems[i]->def),
++                                        n_scale, vtn_src[1]->elems[i]->def);
++            dest->elems[i]->def = nir_bcsel(nb, neg_k, zero, r);
++         }
++      } else {
++         unsigned elems = glsl_get_length(dest_type);
++         for (unsigned i = 0; i < elems; i++) {
++            nir_def *elem_src[3] = { NULL, };
++            for (unsigned k = 0; k < num_inputs; k++) {
++               elem_src[k] = glsl_type_is_array(vtn_src[k]->type)
++                  ? vtn_src[k]->elems[i]->def
++                  : vtn_src[k]->def;
++            }
++            dest->elems[i]->def = handle_glsl450_alu_def(b, entrypoint, elem_src);
++         }
++      }
++   } else {
++      nir_def *src[3] = { NULL, };
++      for (unsigned i = 0; i < num_inputs; i++)
++         src[i] = vtn_src[i]->def;
++      dest->def = handle_glsl450_alu_def(b, entrypoint, src);
+    }
+ 
+    if (mediump_16bit)
 diff --git a/src/compiler/spirv/vtn_private.h b/src/compiler/spirv/vtn_private.h
 index fae5384..307bfc8 100644
 --- a/src/compiler/spirv/vtn_private.h
@@ -1158,11 +2702,131 @@ index fae5384..307bfc8 100644
     vtn_base_type_function,
     vtn_base_type_event,
     vtn_base_type_cooperative_matrix,
+diff --git a/src/compiler/spirv/vtn_subgroup.c b/src/compiler/spirv/vtn_subgroup.c
+index a1af880..0c52c44 100644
+--- a/src/compiler/spirv/vtn_subgroup.c
++++ b/src/compiler/spirv/vtn_subgroup.c
+@@ -465,6 +465,7 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
+ 
+       nir_intrinsic_op op;
+       unsigned cluster_size = 0;
++      uint32_t ballot_id = 0;
+       switch ((SpvGroupOperation)w[4]) {
+       case SpvGroupOperationReduce:
+          op = nir_intrinsic_reduce;
+@@ -480,13 +481,54 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
+          assert(count == 7);
+          cluster_size = vtn_constant_uint(b, w[6]);
+          break;
++      case SpvGroupOperationPartitionedReduceEXT:
++         op = nir_intrinsic_partitioned_reduce;
++         assert(count == 7);
++         ballot_id = w[6];
++         break;
++      case SpvGroupOperationPartitionedInclusiveScanEXT:
++         op = nir_intrinsic_partitioned_inclusive_scan;
++         assert(count == 7);
++         ballot_id = w[6];
++         break;
++      case SpvGroupOperationPartitionedExclusiveScanEXT:
++         op = nir_intrinsic_partitioned_exclusive_scan;
++         assert(count == 7);
++         ballot_id = w[6];
++         break;
+       default:
+          UNREACHABLE("Invalid group operation");
+       }
+ 
+-      vtn_push_ssa_value(b, w[2],
+-         vtn_build_subgroup_instr(b, op, vtn_ssa_value(b, w[5]), NULL, NULL,
+-                                  reduction_op, cluster_size));
++      if (ballot_id) {
++         struct vtn_ssa_value *val = vtn_ssa_value(b, w[5]);
++         struct vtn_ssa_value *dst = vtn_create_ssa_value(b, val->type);
++         vtn_assert(glsl_type_is_vector_or_scalar(dst->type));
++         nir_intrinsic_instr *intrin =
++            nir_intrinsic_instr_create(b->nb.shader, op);
++         nir_def_init_for_type(&intrin->instr, &intrin->def, dst->type);
++         intrin->num_components = intrin->def.num_components;
++         intrin->src[0] = nir_src_for_ssa(val->def);
++         intrin->src[1] = nir_src_for_ssa(vtn_get_nir_ssa(b, ballot_id));
++         nir_intrinsic_set_reduction_op(intrin, reduction_op);
++         nir_builder_instr_insert(&b->nb, &intrin->instr);
++         dst->def = &intrin->def;
++         vtn_push_ssa_value(b, w[2], dst);
++      } else {
++         vtn_push_ssa_value(b, w[2],
++            vtn_build_subgroup_instr(b, op, vtn_ssa_value(b, w[5]), NULL, NULL,
++                                     reduction_op, cluster_size));
++      }
++      break;
++   }
++
++   case SpvOpGroupNonUniformPartitionEXT: {
++      struct vtn_ssa_value *val = vtn_ssa_value(b, w[3]);
++      vtn_assert(glsl_type_is_vector_or_scalar(val->type));
++      nir_alu_type src_type = nir_get_nir_type_for_glsl_type(val->type);
++      nir_def *dest = nir_subgroup_partition(&b->nb, val->def,
++                                             .src_type = src_type);
++      vtn_push_nir_ssa(b, w[2], dest);
+       break;
+    }
+ 
 diff --git a/src/compiler/spirv/vtn_variables.c b/src/compiler/spirv/vtn_variables.c
-index 22f7f28..f12cd2e 100644
+index 22f7f28..702953b 100644
 --- a/src/compiler/spirv/vtn_variables.c
 +++ b/src/compiler/spirv/vtn_variables.c
-@@ -1473,6 +1473,8 @@ apply_var_decoration(struct vtn_builder *b,
+@@ -497,16 +497,20 @@ vtn_pointer_dereference(struct vtn_builder *b,
+          nir_def *arr_index =
+             vtn_access_link_as_ssa(b, deref_chain->link[idx], 1,
+                                    tail->def.bit_size);
+-         if (type->base_type == vtn_base_type_cooperative_matrix) {
++         if (type->base_type == vtn_base_type_vector && type->length == 1) {
++            type = type->array_element;
++         } else if (type->base_type == vtn_base_type_cooperative_matrix) {
+             const struct glsl_type *element_type = glsl_get_cmat_element(type->type);
+             tail = nir_build_deref_cast(&b->nb, &tail->def, tail->modes,
+                                         glsl_array_type(element_type, 0, 0), 0);
+             type = type->component_type;
++            tail = nir_build_deref_array(&b->nb, tail, arr_index);
++            tail->arr.in_bounds = in_bounds;
+          } else {
+             type = type->array_element;
++            tail = nir_build_deref_array(&b->nb, tail, arr_index);
++            tail->arr.in_bounds = in_bounds;
+          }
+-         tail = nir_build_deref_array(&b->nb, tail, arr_index);
+-         tail->arr.in_bounds = in_bounds;
+       }
+ 
+       access |= type->access;
+@@ -522,6 +526,25 @@ vtn_pointer_dereference(struct vtn_builder *b,
+    return ptr;
+ }
+ 
++static nir_def *
++vtn_raw_access_int_as_bits(struct vtn_builder *b, uint32_t value_id, unsigned bits)
++{
++   struct vtn_type *val_type = vtn_get_value_type(b, value_id);
++   nir_def *def = vtn_get_nir_ssa(b, value_id);
++   if (def->bit_size == bits)
++      return def;
++
++   switch (glsl_get_base_type(val_type->type)) {
++   case GLSL_TYPE_INT8:
++   case GLSL_TYPE_INT16:
++   case GLSL_TYPE_INT:
++   case GLSL_TYPE_INT64:
++      return nir_i2iN(&b->nb, def, bits);
++   default:
++      return nir_u2uN(&b->nb, def, bits);
++   }
++}
++
+ nir_deref_instr *
+ vtn_pointer_to_deref(struct vtn_builder *b, struct vtn_pointer *ptr)
+ {
+@@ -1473,6 +1496,8 @@ apply_var_decoration(struct vtn_builder *b,
     case SpvDecorationUniformId:
     case SpvDecorationNonUniformEXT:
     case SpvDecorationLinkageAttributes:
@@ -1171,7 +2835,7 @@ index 22f7f28..f12cd2e 100644
        break; /* Do nothing with these here */
  
     case SpvDecorationPatch:
-@@ -1690,7 +1692,9 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
+@@ -1690,7 +1715,9 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
        vtn_var->access |= ACCESS_COHERENT;
        break;
     case SpvDecorationCounterBuffer:
@@ -1182,7 +2846,7 @@ index 22f7f28..f12cd2e 100644
        return;
     case SpvDecorationBuiltIn:
        /* Non-volatile gl_HelperInvocation after demote is undefined.
-@@ -1915,6 +1919,11 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
+@@ -1915,6 +1942,11 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
        mode = vtn_variable_mode_hit_attrib;
        nir_mode = nir_var_ray_hit_attrib;
        break;
@@ -1194,7 +2858,7 @@ index 22f7f28..f12cd2e 100644
     case SpvStorageClassShaderRecordBufferKHR:
        mode = vtn_variable_mode_shader_record;
        nir_mode = nir_var_mem_constant;
-@@ -2155,6 +2164,12 @@ vtn_type_is_ray_query(struct vtn_type *type)
+@@ -2155,6 +2187,12 @@ vtn_type_is_ray_query(struct vtn_type *type)
     return vtn_type_without_array(type)->base_type == vtn_base_type_ray_query;
  }
  
@@ -1207,7 +2871,7 @@ index 22f7f28..f12cd2e 100644
  static void
  vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
                      struct vtn_type *ptr_type, struct vtn_type *data_type,
-@@ -2253,6 +2268,7 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
+@@ -2253,6 +2291,7 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
        var->var->data.mode = nir_mode;
        var->var->data.location = -1;
        var->var->data.ray_query = vtn_type_is_ray_query(var->type);
@@ -1215,6 +2879,98 @@ index 22f7f28..f12cd2e 100644
        var->var->interface_type = NULL;
        break;
  
+@@ -2973,6 +3012,91 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
+       break;
+    }
+ 
++   case SpvOpRawAccessChainNV: {
++      struct vtn_type *ptr_type = vtn_get_type(b, w[1]);
++      vtn_assert(ptr_type->base_type == vtn_base_type_pointer);
++
++      struct vtn_pointer *base = vtn_pointer(b, w[3]);
++      nir_deref_instr *base_deref = vtn_pointer_to_deref(b, base);
++      unsigned ptr_bits = base_deref->def.bit_size;
++
++      uint32_t raw_operands = count > 7 ? w[7] : 0;
++      nir_def *stride = vtn_raw_access_int_as_bits(b, w[4], 64);
++      nir_def *index = vtn_raw_access_int_as_bits(b, w[5], 64);
++      nir_def *offset = vtn_raw_access_int_as_bits(b, w[6], 64);
++
++      /* Preserve guaranteed power-of-two byte alignment from constant stride
++       * and offset so aligned raw access chains avoid falling back to 8-bit
++       * typed SSBO emulation. Keep unit_bytes <= 16 so the 0xfffffff0 overflow
++       * clamp stays an exact multiple of unit_bytes.
++       */
++      unsigned unit_bytes = 1;
++      if (nir_def_is_const(stride) && nir_def_is_const(offset)) {
++         uint64_t s_val = nir_src_as_uint(nir_src_for_ssa(stride));
++         uint64_t o_val = nir_src_as_uint(nir_src_for_ssa(offset));
++         unsigned s_low = (unsigned)(s_val & 0xf);
++         unsigned o_low = (unsigned)(o_val & 0xf);
++         unsigned s_align = s_low ? (1u << (ffs(s_low) - 1)) : 16u;
++         unsigned o_align = o_low ? (1u << (ffs(o_low) - 1)) : 16u;
++         unit_bytes = MIN2(s_align, o_align);
++      }
++
++      unsigned shift = ffs(unit_bytes) - 1;
++      const struct glsl_type *unit_type =
++         unit_bytes >= 4 ? glsl_vector_type(GLSL_TYPE_UINT, unit_bytes / 4) :
++         unit_bytes == 2 ? glsl_uint16_t_type() :
++                           glsl_uint8_t_type();
++
++      nir_def *unit_offset_total;
++      if (raw_operands && ptr_bits == 32) {
++         nir_def *unit_stride = nir_ushr_imm(&b->nb, stride, shift);
++         nir_def *unit_offset = nir_ushr_imm(&b->nb, offset, shift);
++         nir_def *total_units =
++            nir_iadd(&b->nb, nir_imul(&b->nb, index, unit_stride), unit_offset);
++         uint64_t clamp_units = 0xfffffff0ull >> shift;
++         nir_def *oob = nir_ugt_imm(&b->nb, total_units, clamp_units);
++         unit_offset_total = nir_bcsel(&b->nb, oob,
++                                       nir_imm_int(&b->nb, (uint32_t)clamp_units),
++                                       nir_u2u32(&b->nb, total_units));
++      } else {
++         nir_def *unit_stride = nir_ushr_imm(&b->nb, stride, shift);
++         nir_def *unit_offset = nir_ushr_imm(&b->nb, offset, shift);
++         nir_def *idx_sized = ptr_bits == 32 ? nir_u2u32(&b->nb, index) : index;
++         nir_def *str_sized = ptr_bits == 32 ? nir_u2u32(&b->nb, unit_stride) : unit_stride;
++         nir_def *off_sized = ptr_bits == 32 ? nir_u2u32(&b->nb, unit_offset) : unit_offset;
++         unit_offset_total =
++            nir_iadd(&b->nb, nir_imul(&b->nb, idx_sized, str_sized), off_sized);
++      }
++
++      enum gl_access_qualifier access = base->access & ACCESS_NON_UNIFORM;
++      if (base->mode == vtn_variable_mode_ssbo &&
++          b->options->workarounds.force_ssbo_non_uniform)
++         access |= ACCESS_NON_UNIFORM;
++
++      nir_deref_instr *unit_deref =
++         nir_build_deref_cast(&b->nb, &base_deref->def, base_deref->modes,
++                              unit_type, unit_bytes);
++      nir_deref_instr *byte_deref =
++         nir_build_deref_ptr_as_array(&b->nb, unit_deref, unit_offset_total);
++      byte_deref->arr.in_bounds = false;
++
++      const struct glsl_type *pointed_type =
++         ptr_type->pointed ? vtn_type_get_nir_type(b, ptr_type->pointed, base->mode)
++                           : NULL;
++      nir_deref_instr *res_deref =
++         nir_build_deref_cast(&b->nb, &byte_deref->def, base_deref->modes,
++                              pointed_type, ptr_type->stride);
++
++      struct vtn_pointer *ptr = vtn_zalloc(b, struct vtn_pointer);
++      ptr->type = ptr_type;
++      ptr->mode = base->mode;
++      ptr->var = base->var;
++      ptr->deref = res_deref;
++      ptr->access = access;
++      vtn_push_pointer(b, w[2], ptr);
++      break;
++   }
++
+    case SpvOpCopyMemory: {
+       struct vtn_value *dest_val = vtn_pointer_value(b, w[1]);
+       struct vtn_value *src_val = vtn_pointer_value(b, w[2]);
 diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
 index 00f8945..5559625 100644
 --- a/src/freedreno/common/freedreno_devices.py
@@ -1596,7 +3352,7 @@ index d39e355..15b6ed2 100644
           ir3_find_sysval_regid(so, SYSTEM_VALUE_LOCAL_INVOCATION_ID);
        so->cs.work_group_id =
 diff --git a/src/freedreno/ir3/ir3_nir.c b/src/freedreno/ir3/ir3_nir.c
-index 6cc08f0..baca529 100644
+index 6cc08f0..64b0818 100644
 --- a/src/freedreno/ir3/ir3_nir.c
 +++ b/src/freedreno/ir3/ir3_nir.c
 @@ -164,7 +164,7 @@ ir3_nir_should_scalarize_mem(const nir_intrinsic_instr *intrin, const void *data
@@ -1843,7 +3599,20 @@ index 6cc08f0..baca529 100644
     NIR_PASS(_, s, nir_opt_dce);
     NIR_PASS(_, s, nir_remove_dead_variables,
              nir_var_shader_in | nir_var_shader_out,
-@@ -1124,6 +1322,7 @@ ir3_nir_post_finalize(struct ir3_shader *shader)
+@@ -1113,17 +1311,20 @@ ir3_nir_post_finalize(struct ir3_shader *shader)
+             .lower_subgroup_masks = true,
+             .lower_read_invocation_to_cond = true,
+             .lower_shuffle = !compiler->has_shfl,
++            .lower_shuffle_to_32bit = true,
+             .lower_relative_shuffle = !compiler->has_shfl,
+             .lower_rotate_to_shuffle = !compiler->has_shfl,
+             .lower_rotate_clustered_to_shuffle = true,
+             .lower_inverse_ballot = true,
+             .lower_quad_vote = true,
+             .lower_reduce = true,
++            .lower_partitioned = true,
+             .filter = ir3_nir_lower_subgroups_filter,
+             .filter_data = compiler,
        };
  
        if (!(mesa_shader_stage_is_compute(s->info.stage) ||
@@ -1851,7 +3620,7 @@ index 6cc08f0..baca529 100644
              compiler->info->props.has_getfiberid)) {
           options.subgroup_size = 1;
           options.lower_vote_trivial = true;
-@@ -1134,7 +1333,8 @@ ir3_nir_post_finalize(struct ir3_shader *shader)
+@@ -1134,7 +1335,8 @@ ir3_nir_post_finalize(struct ir3_shader *shader)
        OPT(s, ir3_nir_lower_shuffle, shader);
     }
  
@@ -1861,7 +3630,7 @@ index 6cc08f0..baca529 100644
        bool progress = false;
        NIR_PASS(progress, s, ir3_nir_lower_subgroup_id_cs, shader);
  
-@@ -1271,8 +1471,19 @@ ir3_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
+@@ -1271,8 +1473,19 @@ ir3_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
  static bool
  atomic_supported(const nir_instr * instr, const void * data)
  {
@@ -1882,7 +3651,7 @@ index 6cc08f0..baca529 100644
  }
  
  /**
-@@ -1478,7 +1689,8 @@ ir3_nir_set_threadsize(struct ir3_shader_variant *v, const nir_shader *s)
+@@ -1478,7 +1691,8 @@ ir3_nir_set_threadsize(struct ir3_shader_variant *v, const nir_shader *s)
     if (v->shader_options.real_wavesize != IR3_SINGLE_OR_DOUBLE)
        return;
  
@@ -1892,7 +3661,7 @@ index 6cc08f0..baca529 100644
        struct ir3_compiler *compiler = v->compiler;
        const shader_info *info = &s->info;
        unsigned threads_per_wg = info->workgroup_size[0] *
-@@ -1839,7 +2051,8 @@ ir3_get_driver_param_info(const nir_shader *shader,
+@@ -1839,7 +2053,8 @@ ir3_get_driver_param_info(const nir_shader *shader,
        param_info->offset = IR3_DP_CS(local_group_size_x);
        break;
     case nir_intrinsic_load_subgroup_size:
@@ -1902,7 +3671,7 @@ index 6cc08f0..baca529 100644
           param_info->offset = IR3_DP_CS(subgroup_size);
        } else if (shader->info.stage == MESA_SHADER_FRAGMENT) {
           param_info->offset = IR3_DP_FS(subgroup_size);
-@@ -1902,6 +2115,12 @@ ir3_get_driver_param_info(const nir_shader *shader,
+@@ -1902,6 +2117,12 @@ ir3_get_driver_param_info(const nir_shader *shader,
     case nir_intrinsic_load_alpha_to_coverage_enable_ir3:
        param_info->offset = IR3_DP_FS(alpha_to_coverage_enable);
        break;
@@ -1915,7 +3684,7 @@ index 6cc08f0..baca529 100644
     case nir_intrinsic_load_view_index:
        /* Report the driver-param offset for the software-multiview path
         * (devices without HW multiview), where the view index is supplied as
-@@ -1915,6 +2134,10 @@ ir3_get_driver_param_info(const nir_shader *shader,
+@@ -1915,6 +2136,10 @@ ir3_get_driver_param_info(const nir_shader *shader,
           param_info->offset = IR3_DP_VS(view_index);
           break;
        }
@@ -1926,7 +3695,7 @@ index 6cc08f0..baca529 100644
        return false;
     default:
        return false;
-@@ -2025,6 +2248,12 @@ ir3_alloc_driver_params(struct ir3_const_allocations *const_alloc,
+@@ -2025,6 +2250,12 @@ ir3_alloc_driver_params(struct ir3_const_allocations *const_alloc,
                          struct ir3_compiler *compiler,
                          mesa_shader_stage shader_stage)
  {
@@ -1939,7 +3708,7 @@ index 6cc08f0..baca529 100644
     if (*num_driver_params == 0)
        return;
  
-@@ -2036,6 +2265,7 @@ ir3_alloc_driver_params(struct ir3_const_allocations *const_alloc,
+@@ -2036,6 +2267,7 @@ ir3_alloc_driver_params(struct ir3_const_allocations *const_alloc,
     *num_driver_params = align(*num_driver_params, 4);
     unsigned upload_unit = 1;
     if (mesa_shader_stage_is_compute(shader_stage) ||
@@ -8915,7 +10684,7 @@ index c1d8794..02fbe8b 100644
   * large numbers of descriptors (at least 2^16). This limit is based on
   * CP_LOAD_STATE6, which has a 28-bit field for the DWORD offset, so that
 diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
-index d735338..b37e3a2 100644
+index d735338..2497d0d 100644
 --- a/src/freedreno/vulkan/tu_device.cc
 +++ b/src/freedreno/vulkan/tu_device.cc
 @@ -1,7 +1,8 @@
@@ -9149,7 +10918,7 @@ index d735338..b37e3a2 100644
  #ifdef TU_USE_WSI_PLATFORM
        .EXT_present_timing = has_calibrated_timestamps,
  #endif
-@@ -392,23 +456,30 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -392,23 +456,32 @@ get_device_extensions(const struct tu_physical_device *device,
        .EXT_provoking_vertex = true,
        .EXT_queue_family_foreign = true,
        .EXT_rasterization_order_attachment_access = true,
@@ -9165,12 +10934,14 @@ index d735338..b37e3a2 100644
 +      .EXT_shader_early_and_late_fragment_tests = true,
 +      .EXT_shader_float8 = true,
        .EXT_shader_image_atomic_int64 = device->info->props.has_64b_image_atomics,
++      .EXT_shader_long_vector = true,
        .EXT_shader_module_identifier = true,
        .EXT_shader_replicated_composites = true,
 +      .EXT_shader_split_barrier = true,
        .EXT_shader_stencil_export = true,
        .EXT_shader_subgroup_ballot =
           device->info->props.has_getfiberid && tu_subgroup_size(device) <= 64,
++      .EXT_shader_subgroup_partitioned = true,
        .EXT_shader_subgroup_vote = device->info->props.has_getfiberid,
 +      .EXT_shader_tile_image = true,
        .EXT_shader_uniform_buffer_unsized_array = true,
@@ -9180,7 +10951,7 @@ index d735338..b37e3a2 100644
  #ifdef TU_USE_WSI_PLATFORM
        .EXT_swapchain_maintenance1 = true,
  #endif
-@@ -416,15 +487,29 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -416,15 +489,29 @@ get_device_extensions(const struct tu_physical_device *device,
        .EXT_texture_compression_astc_hdr = device->info->props.has_astc_hdr,
        .EXT_tooling_info = true,
        .EXT_transform_feedback = true,
@@ -9211,7 +10982,7 @@ index d735338..b37e3a2 100644
        .GOOGLE_decorate_string = true,
  #ifdef TU_USE_WSI_PLATFORM
        .GOOGLE_display_timing = wsi_instance_supports_google_display_timing(&device->instance->vk, &device->instance->drirc.options),
-@@ -432,18 +517,26 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -432,18 +519,28 @@ get_device_extensions(const struct tu_physical_device *device,
        .GOOGLE_hlsl_functionality1 = true,
        .GOOGLE_user_type = true,
        .IMG_filter_cubic = device->info->props.has_tex_filter_cubic,
@@ -9219,8 +10990,10 @@ index d735338..b37e3a2 100644
 +      .MESA_image_alignment_control = true,
        .NV_compute_shader_derivatives = true,
 +      .NV_copy_memory_indirect = true,
++      .NV_raw_access_chains = true,
 +      .NV_ray_tracing_invocation_reorder = has_raytracing,
 +      .NV_shader_sm_builtins = true,
++      .NV_shader_subgroup_partitioned = true,
        .QCOM_fragment_density_map_offset = true,
        .QCOM_image_processing = device->info->props.has_image_processing,
        .QCOM_multiview_per_view_render_areas = true,
@@ -9238,7 +11011,7 @@ index d735338..b37e3a2 100644
     } };
  }
  
-@@ -494,7 +587,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -494,7 +591,7 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->shaderStorageImageArrayDynamicIndexing = true;
     features->shaderClipDistance = true;
     features->shaderCullDistance = true;
@@ -9247,7 +11020,7 @@ index d735338..b37e3a2 100644
     features->shaderInt64 = true;
     features->shaderInt16 = true;
     features->sparseBinding = pdevice->has_sparse;
-@@ -514,7 +607,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -514,7 +611,7 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->storageBuffer16BitAccess            = pdevice->info->props.storage_16bit;
     features->uniformAndStorageBuffer16BitAccess  = pdevice->info->props.storage_16bit;
     features->storagePushConstant16               = true;
@@ -9256,7 +11029,7 @@ index d735338..b37e3a2 100644
     features->multiview                           = true;
     /* Multiview + GS seems to hang on a6xx. We also don't yet support the
      * required emulation of multiview masks with geometry shaders on early
-@@ -614,6 +707,9 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -614,6 +711,9 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_KHR_dynamic_rendering_local_read */
     features->dynamicRenderingLocalRead = true;
  
@@ -9266,7 +11039,7 @@ index d735338..b37e3a2 100644
     /* VK_KHR_fragment_shading_rate */
     features->pipelineFragmentShadingRate = pdevice->info->props.has_attachment_shading_rate;
     features->primitiveFragmentShadingRate = pdevice->info->props.has_primitive_shading_rate;
-@@ -648,6 +744,25 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -648,6 +748,25 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_KHR_maintenance9 */
     features->maintenance9 = true;
  
@@ -9292,7 +11065,7 @@ index d735338..b37e3a2 100644
     /* VK_KHR_performance_query */
     features->performanceCounterQueryPools = true;
     features->performanceCounterMultipleQueryPools = false;
-@@ -702,6 +817,9 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -702,6 +821,9 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_EXT_attachment_feedback_loop_layout */
     features->attachmentFeedbackLoopLayout = true;
  
@@ -9302,7 +11075,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_border_color_swizzle */
     features->borderColorSwizzle = true;
     features->borderColorSwizzleFromImage = true;
-@@ -735,12 +853,22 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -735,12 +857,22 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->descriptorBufferImageLayoutIgnored = true;
     features->descriptorBufferPushDescriptors = true;
  
@@ -9325,7 +11098,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_extended_dynamic_state */
     features->extendedDynamicState = true;
  
-@@ -829,6 +957,15 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -829,6 +961,15 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->memoryMapRangePlaced = false;
     features->memoryUnmapReserve = true;
  
@@ -9341,7 +11114,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_multi_draw */
     features->multiDraw = true;
  
-@@ -869,8 +1006,29 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -869,8 +1010,29 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_KHR_ray_query */
     features->rayQuery = true;
  
@@ -9371,7 +11144,7 @@ index d735338..b37e3a2 100644
  
     /* VK_KHR_robustness2 */
     features->robustBufferAccess2 = true;
-@@ -879,18 +1037,32 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -879,18 +1041,32 @@ tu_get_features(struct tu_physical_device *pdevice,
  
     /* VK_EXT_shader_atomic_float */
     features->shaderBufferFloat32Atomics = true;
@@ -9407,7 +11180,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_shader_module_identifier */
     features->shaderModuleIdentifier = true;
  
-@@ -918,6 +1090,43 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -918,6 +1094,43 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->transformFeedback = true;
     features->geometryStreams = pdevice->info->props.num_xfb_streams > 1;
  
@@ -9451,7 +11224,17 @@ index d735338..b37e3a2 100644
     /* VK_EXT_vertex_input_dynamic_state */
     features->vertexInputDynamicState = true;
  
-@@ -968,8 +1177,86 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -928,6 +1141,9 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->shaderSubgroupRotate = true;
+    features->shaderSubgroupRotateClustered = true;
+ 
++   /* VK_EXT_shader_subgroup_partitioned */
++   features->shaderSubgroupPartitioned = true;
++
+    /* VK_EXT_fragment_density_map_offset */
+    features->fragmentDensityMapOffset = true;
+ 
+@@ -968,8 +1184,92 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->presentAtAbsoluteTime = true;
  #endif
  
@@ -9517,6 +11300,9 @@ index d735338..b37e3a2 100644
 +   /* VK_NV_copy_memory_indirect */
 +   features->indirectCopy = true;
 +
++   /* VK_NV_raw_access_chains */
++   features->shaderRawAccessChains = true;
++
 +   /* VK_EXT_pipeline_protected_access */
 +   features->pipelineProtectedAccess = true;
 +
@@ -9535,10 +11321,23 @@ index d735338..b37e3a2 100644
 +   /* VK_EXT_shader_float8 */
 +   features->shaderFloat8 = true;
 +   features->shaderFloat8CooperativeMatrix = false;
++
++   /* VK_EXT_shader_long_vector */
++   features->longVector = true;
  }
  
  static void
-@@ -1026,10 +1313,11 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
+@@ -992,7 +1292,8 @@ tu_get_physical_device_properties_1_1(struct tu_physical_device *pdevice,
+                                     VK_SUBGROUP_FEATURE_ROTATE_BIT_KHR |
+                                     VK_SUBGROUP_FEATURE_ROTATE_CLUSTERED_BIT_KHR |
+                                     VK_SUBGROUP_FEATURE_CLUSTERED_BIT |
+-                                    VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
++                                    VK_SUBGROUP_FEATURE_ARITHMETIC_BIT |
++                                    VK_SUBGROUP_FEATURE_PARTITIONED_BIT_EXT;
+    if (pdevice->info->props.has_getfiberid) {
+       p->subgroupSupportedStages |= VK_SHADER_STAGE_ALL_GRAPHICS;
+       p->subgroupSupportedOperations |= VK_SUBGROUP_FEATURE_QUAD_BIT;
+@@ -1026,10 +1327,11 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
     p->driverID = VK_DRIVER_ID_MESA_TURNIP;
     memset(p->driverName, 0, sizeof(p->driverName));
     snprintf(p->driverName, VK_MAX_DRIVER_NAME_SIZE,
@@ -9552,7 +11351,7 @@ index d735338..b37e3a2 100644
     p->conformanceVersion = (VkConformanceVersion) {
        .major = 1,
        .minor = 4,
-@@ -1103,8 +1391,8 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
+@@ -1103,8 +1405,8 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
     p->supportedStencilResolveModes  =
        VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
        VK_RESOLVE_MODE_CUSTOM_BIT_EXT;
@@ -9563,7 +11362,7 @@ index d735338..b37e3a2 100644
  
     p->filterMinmaxSingleComponentFormats  = true;
     p->filterMinmaxImageComponentMapping   = true;
-@@ -1359,7 +1647,10 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1359,7 +1661,10 @@ tu_get_properties(struct tu_physical_device *pdevice,
     tu_get_physical_device_properties_1_3(pdevice, props);
  
     /* VK_KHR_compute_shader_derivatives */
@@ -9575,7 +11374,7 @@ index d735338..b37e3a2 100644
  
     /* VK_KHR_fragment_shading_rate */
     if (pdevice->info->props.has_attachment_shading_rate) {
-@@ -1462,6 +1753,9 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1462,6 +1767,9 @@ tu_get_properties(struct tu_physical_device *pdevice,
     os_get_page_size(&os_page_size);
     props->minPlacedMemoryMapAlignment = os_page_size;
  
@@ -9585,7 +11384,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_multi_draw */
     props->maxMultiDrawCount = 2048;
  
-@@ -1515,12 +1809,92 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1515,12 +1823,92 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->descriptorBufferAddressSpaceSize = ~0ull;
     props->combinedImageSamplerDensityMapDescriptorSize = 3 * FDL6_TEX_CONST_DWORDS * 4;
  
@@ -9678,7 +11477,7 @@ index d735338..b37e3a2 100644
     props->fragmentDensityInvocations = false;
  
     /* VK_KHR_maintenance5 */
-@@ -1565,6 +1939,11 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1565,6 +1953,11 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->defaultVertexAttributeValue =
        VK_DEFAULT_VERTEX_ATTRIBUTE_VALUE_ZERO_ZERO_ZERO_ZERO_KHR;
  
@@ -9690,7 +11489,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_host_image_copy */
  
     /* We don't use the layouts ATM so just report all layouts from
-@@ -1608,7 +1987,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1608,7 +2001,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
        _mesa_blake3_init(&blake3_ctx);
  
        /* Make sure we don't match with other vendors */
@@ -9699,7 +11498,7 @@ index d735338..b37e3a2 100644
        _mesa_blake3_update(&blake3_ctx, driver, strlen(driver));
  
        /* Hash in UBWC configuration */
-@@ -1634,6 +2013,35 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1634,6 +2027,35 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->maxDescriptorSetUpdateAfterBindAccelerationStructures = max_descriptor_set_size;
     props->minAccelerationStructureScratchOffsetAlignment = 128;
  
@@ -9735,7 +11534,7 @@ index d735338..b37e3a2 100644
     /* VK_EXT_conservative_rasterization */
     props->primitiveOverestimationSize = 0.5 + 1 / 256.;
     props->maxExtraPrimitiveOverestimationSize = 0.5;
-@@ -1645,11 +2053,39 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1645,11 +2067,39 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->fullyCoveredFragmentShaderInputVariable = false;
     props->conservativeRasterizationPostDepthCoverage = false;
  
@@ -9775,7 +11574,7 @@ index d735338..b37e3a2 100644
     /* VK_VALVE_fragment_density_map_layered */
     props->maxFragmentDensityMapLayers =
        pdevice->info->props.has_hw_multiview ? MAX_VIEWS : 1;
-@@ -1672,11 +2108,72 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1672,11 +2122,75 @@ tu_get_properties(struct tu_physical_device *pdevice,
     /* VK_ANDROID_native_buffer */
     props->sharedImage = vk_android_get_front_buffer_usage() != 0;
  
@@ -9845,10 +11644,13 @@ index d735338..b37e3a2 100644
 +   props->vgprAllocationGranularity = 4;
 +   props->shaderCoreFeatures = 0;
 +   props->activeComputeUnitCount = core_count;
++
++   /* VK_EXT_shader_long_vector */
++   props->maxVectorComponents = 1024;
  }
  
  static const struct vk_pipeline_cache_object_ops *const cache_import_ops[] = {
-@@ -1741,13 +2238,12 @@ tu_physical_device_init(struct tu_physical_device *device,
+@@ -1741,13 +2255,12 @@ tu_physical_device_init(struct tu_physical_device *device,
     if (strncmp(fd_name, "FD", 2) == 0) {
        device->name = vk_asprintf(&instance->vk.alloc,
                                   VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE,
@@ -9864,7 +11666,7 @@ index d735338..b37e3a2 100644
     }
     if (!device->name) {
        return vk_startup_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
-@@ -2155,6 +2651,12 @@ tu_GetPhysicalDeviceQueueFamilyProperties2(
+@@ -2155,6 +2668,12 @@ tu_GetPhysicalDeviceQueueFamilyProperties2(
                    (1u << pdevice->num_queue_families) - 1;
                 break;
              }
@@ -9877,7 +11679,7 @@ index d735338..b37e3a2 100644
              default:
                 break;
              }
-@@ -2236,6 +2738,125 @@ tu_GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice pdev,
+@@ -2236,6 +2755,125 @@ tu_GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice pdev,
     }
  }
  
@@ -10003,7 +11805,7 @@ index d735338..b37e3a2 100644
  VKAPI_ATTR VkResult VKAPI_CALL
  tu_GetPhysicalDeviceFragmentShadingRatesKHR(
     VkPhysicalDevice physicalDevice,
-@@ -2866,6 +3487,7 @@ tu_device_destroy_mutexes(struct tu_device *device)
+@@ -2866,6 +3504,7 @@ tu_device_destroy_mutexes(struct tu_device *device)
     u_rwlock_destroy(&device->dma_bo_lock);
     u_rwlock_destroy(&device->vm_bind_fence_lock);
     mtx_destroy(&device->submit_mutex);
@@ -10011,7 +11813,7 @@ index d735338..b37e3a2 100644
  
     if (device->physical_device->has_set_iova) {
        mtx_destroy(&device->vma_mutex);
-@@ -2883,6 +3505,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2883,6 +3522,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
     struct tu_device *device;
     bool border_color_without_format = false;
     bool autotune_disable_preempt_optimize = false;
@@ -10020,7 +11822,7 @@ index d735338..b37e3a2 100644
  
     vk_foreach_struct_const (sType, ext, pCreateInfo->pNext) {
        switch (sType) {
-@@ -2891,6 +3515,18 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2891,6 +3532,18 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
              static_cast<const VkPhysicalDeviceCustomBorderColorFeaturesEXT *>(ext)
                 ->customBorderColorWithoutFormat;
           break;
@@ -10039,7 +11841,7 @@ index d735338..b37e3a2 100644
        default:
           break;
        }
-@@ -2956,8 +3592,14 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2956,8 +3609,14 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
  
     device->instance = physical_device->instance;
     device->physical_device = physical_device;
@@ -10054,7 +11856,7 @@ index d735338..b37e3a2 100644
  
     result = tu_drm_device_init(device);
     if (result != VK_SUCCESS) {
-@@ -2991,6 +3633,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2991,6 +3650,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
     u_rwlock_init(&device->dma_bo_lock);
     u_rwlock_init(&device->vm_bind_fence_lock);
     mtx_init(&device->submit_mutex, mtx_plain);
@@ -10062,7 +11864,7 @@ index d735338..b37e3a2 100644
  
     if (physical_device->has_set_iova) {
        mtx_init(&device->vma_mutex, mtx_plain);
-@@ -3111,7 +3754,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -3111,7 +3771,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
        device->vsc_prim_strm_pitch = 0x4000 + VSC_PAD;
     }
  
@@ -10072,7 +11874,7 @@ index d735338..b37e3a2 100644
        global_size += TU_BORDER_COLOR_COUNT * sizeof(struct bcolor_entry);
  
     tu_bo_suballocator_init(
-@@ -3182,6 +3826,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -3182,6 +3843,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
     global->dbg_gmem_taken_stores = 0;
  
     global->zero_64b = 0;
@@ -10080,7 +11882,7 @@ index d735338..b37e3a2 100644
  
     for (int i = 0; i < TU_BORDER_COLOR_BUILTIN; i++) {
        VkClearColorValue border_color = vk_border_color_value(static_cast<VkBorderColor>(i));
-@@ -3460,6 +4105,18 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+@@ -3460,6 +4122,18 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
  
     if (device->null_accel_struct_bo)
        tu_bo_finish(device, device->null_accel_struct_bo);
@@ -10099,7 +11901,7 @@ index d735338..b37e3a2 100644
  
     list_for_each_entry_safe(struct tu_copy_timestamp_data, data,
                              &device->copy_timestamp_cs_pool, node)
-@@ -3502,6 +4159,54 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+@@ -3502,6 +4176,54 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
     vk_free(&device->vk.alloc, device);
  }
  
@@ -10154,7 +11956,7 @@ index d735338..b37e3a2 100644
  VkResult
  tu_get_scratch_bo(struct tu_device *dev, uint64_t size, struct tu_bo **bo)
  {
-@@ -3757,8 +4462,13 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3757,8 +4479,13 @@ tu_AllocateMemory(VkDevice _device,
     struct tu_memory_heap *mem_heap = &device->physical_device->heap;
     uint64_t mem_heap_used =
        vk_memory_budget_used(device->physical_device->memory_budget, 0);
@@ -10170,7 +11972,7 @@ index d735338..b37e3a2 100644
  
     mem = static_cast<struct tu_device_memory *>(vk_device_memory_create(
        &device->vk, pAllocateInfo, pAllocator, sizeof(*mem)));
-@@ -3772,6 +4482,9 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3772,6 +4499,9 @@ tu_AllocateMemory(VkDevice _device,
        return VK_SUCCESS;
     }
  
@@ -10180,7 +11982,7 @@ index d735338..b37e3a2 100644
     mem->size = pAllocateInfo->allocationSize;
     mem->refcnt = 1;
  
-@@ -3787,6 +4500,8 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3787,6 +4517,8 @@ tu_AllocateMemory(VkDevice _device,
  
     const VkImportMemoryFdInfoKHR *fd_info =
        vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
@@ -10189,7 +11991,7 @@ index d735338..b37e3a2 100644
  
     const uint64_t alignment = mem->vk.alignment;
  
-@@ -3808,6 +4523,20 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3808,6 +4540,20 @@ tu_AllocateMemory(VkDevice _device,
           /* take ownership and close the fd */
           close(fd_info->fd);
        }
@@ -10210,7 +12012,7 @@ index d735338..b37e3a2 100644
     } else if (mem->vk.ahardware_buffer) {
  #ifdef VK_USE_PLATFORM_ANDROID_KHR
        const native_handle_t *handle = AHardwareBuffer_getNativeHandle(mem->vk.ahardware_buffer);
-@@ -3915,6 +4644,16 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3915,6 +4661,16 @@ tu_AllocateMemory(VkDevice _device,
     return VK_SUCCESS;
  }
  
@@ -10227,7 +12029,7 @@ index d735338..b37e3a2 100644
  VkResult
  tu_allocate_lazy_memory(struct tu_device *dev,
                          struct tu_device_memory *mem)
-@@ -4539,6 +5278,40 @@ tu_GetMemoryFdPropertiesKHR(VkDevice _device,
+@@ -4539,6 +5295,40 @@ tu_GetMemoryFdPropertiesKHR(VkDevice _device,
     return VK_SUCCESS;
  }
  
@@ -10268,7 +12070,7 @@ index d735338..b37e3a2 100644
  VKAPI_ATTR void VKAPI_CALL
  tu_GetPhysicalDeviceMultisamplePropertiesEXT(
     VkPhysicalDevice                            physicalDevice,
-@@ -4765,3 +5538,177 @@ tu_SetDebugUtilsObjectNameEXT(
+@@ -4765,3 +5555,177 @@ tu_SetDebugUtilsObjectNameEXT(
  
     return result;
  }
@@ -23607,7 +25409,7 @@ index c69e114..ade2f07 100644
                                 VK_OBJECT_TYPE_SAMPLER)
  
 diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
-index c383d49..11405ba 100644
+index c383d49..fc330a0 100644
 --- a/src/freedreno/vulkan/tu_shader.cc
 +++ b/src/freedreno/vulkan/tu_shader.cc
 @@ -7,6 +7,10 @@
@@ -25315,7 +27117,26 @@ index c383d49..11405ba 100644
  
     struct ir3_shader_nir_options nir_options;
     init_ir3_nir_options(&nir_options, key);
-@@ -3820,6 +5090,10 @@ tu_shader_create(struct tu_device *dev,
+@@ -3733,6 +5003,18 @@ tu_shader_create(struct tu_device *dev,
+    /* This has to happen after finalizing, so that we know the final bitsize
+     * after vectorizing.
+     */
++   {
++      /* Lower unaligned SSBO access sizes before tu_nir_lower_ssbo_descriptor()
++       * so any resulting 8-bit SSBO loads/stores select the dedicated R8_UINT
++       * (+1) descriptor index.
++       */
++      nir_lower_mem_access_bit_sizes_options ssbo_mem_options = {
++         .callback = ir3_mem_access_size_align,
++         .modes = nir_var_mem_ssbo,
++      };
++      NIR_PASS(_, nir, nir_lower_mem_access_bit_sizes, &ssbo_mem_options);
++   }
++
+    NIR_PASS(_, nir, tu_nir_lower_ssbo_descriptor, dev);
+ 
+    if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
+@@ -3820,6 +5102,10 @@ tu_shader_create(struct tu_device *dev,
        const struct ir3_shader_variant *fs = shader->variant;
        shader->fs.sample_shading = fs->sample_shading;
        shader->fs.has_fdm = key->fragment_density_map;
@@ -25326,7 +27147,7 @@ index c383d49..11405ba 100644
        if (fs->has_kill || fs->writes_smask)
           shader->fs.lrz.status |= TU_LRZ_FORCE_DISABLE_WRITE;
        if (fs->no_earlyz)
-@@ -3833,6 +5107,7 @@ tu_shader_create(struct tu_device *dev,
+@@ -3833,6 +5119,7 @@ tu_shader_create(struct tu_device *dev,
        if (key->fragment_density_map && dev->physical_device->info->chip < 7)
           shader->fs.lrz.status = TU_LRZ_FORCE_DISABLE_LRZ;
        if (!fs->fs.early_fragment_tests &&
@@ -25334,7 +27155,7 @@ index c383d49..11405ba 100644
            (fs->no_earlyz || fs->writes_stencilref)) {
           shader->fs.lrz.force_late_z = true;
        }
-@@ -3866,16 +5141,18 @@ tu_link_shaders(struct tu_device *dev,
+@@ -3866,16 +5153,18 @@ tu_link_shaders(struct tu_device *dev,
                  nir_shader **shaders,
                  unsigned shaders_count)
  {
@@ -25355,7 +27176,7 @@ index c383d49..11405ba 100644
  
     nir_opt_varyings_bulk(link_shaders, link_shaders_count, true, UINT32_MAX,
                           UINT32_MAX, link_opts, dev->compiler, NULL);
-@@ -3925,11 +5202,11 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3925,11 +5214,11 @@ tu_compile_shaders(struct tu_device *device,
                     VkPipelineCreationFeedback *stage_feedbacks)
  {
     struct ir3_shader_key ir3_key = {};
@@ -25369,7 +27190,7 @@ index c383d49..11405ba 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        const VkPipelineShaderStageCreateInfo *stage_info = stage_infos[stage];
        if (!stage_info)
-@@ -3938,7 +5215,8 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3938,7 +5227,8 @@ tu_compile_shaders(struct tu_device *device,
        int64_t stage_start = os_time_get_nano();
  
        nir[stage] = tu_spirv_to_nir(device, mem_ctx, pipeline_flags,
@@ -25379,7 +27200,7 @@ index c383d49..11405ba 100644
        if (!nir[stage]) {
           result = VK_ERROR_OUT_OF_HOST_MEMORY;
           goto fail;
-@@ -3958,7 +5236,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3958,7 +5248,7 @@ tu_compile_shaders(struct tu_device *device,
      */
     if (!device->physical_device->info->props.has_hw_multiview) {
        for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
@@ -25388,7 +27209,7 @@ index c383d49..11405ba 100644
             stage = static_cast<mesa_shader_stage>(stage + 1)) {
           if (keys[stage].multiview_mask) {
              ir3_key.sw_multiview = true;
-@@ -3969,7 +5247,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3969,7 +5259,7 @@ tu_compile_shaders(struct tu_device *device,
  
     if (nir_initial_disasm) {
        for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
@@ -25397,7 +27218,7 @@ index c383d49..11405ba 100644
             stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -3979,7 +5257,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3979,7 +5269,7 @@ tu_compile_shaders(struct tu_device *device,
        }
     }
  
@@ -25406,7 +27227,7 @@ index c383d49..11405ba 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -3991,11 +5269,25 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3991,11 +5281,25 @@ tu_compile_shaders(struct tu_device *device,
        stage_feedbacks[stage].duration += os_time_get_nano() - stage_start;
     }
  
@@ -25434,7 +27255,7 @@ index c383d49..11405ba 100644
           if (!nir[stage])
              continue;
  
-@@ -4031,7 +5323,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4031,7 +5335,7 @@ tu_compile_shaders(struct tu_device *device,
        ir3_key.tessellation = tu6_get_tessmode(tes);
     }
  
@@ -25443,7 +27264,7 @@ index c383d49..11405ba 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -4053,19 +5345,47 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4053,19 +5357,47 @@ tu_compile_shaders(struct tu_device *device,
     if (nir[MESA_SHADER_TESS_CTRL] && !nir[MESA_SHADER_FRAGMENT])
        ir3_key.tcs_store_primid = true;
  
@@ -25493,7 +27314,7 @@ index c383d49..11405ba 100644
                                  &info[stage],
                                  &ir3_key, shader_blake3, sizeof(shader_blake3),
                                  layout, !!nir_initial_disasm);
-@@ -4083,7 +5403,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4083,7 +5415,7 @@ tu_compile_shaders(struct tu_device *device,
  fail:
     ralloc_free(mem_ctx);
  
@@ -25502,7 +27323,7 @@ index c383d49..11405ba 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (shaders[stage]) {
           tu_shader_destroy(device, shaders[stage]);
-@@ -4209,6 +5529,39 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
+@@ -4209,6 +5541,39 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
     return tu_upload_shader(dev, *shader);
  }
  
@@ -25542,7 +27363,7 @@ index c383d49..11405ba 100644
  VkResult
  tu_init_empty_shaders(struct tu_device *dev)
  {
-@@ -4234,6 +5587,10 @@ tu_init_empty_shaders(struct tu_device *dev)
+@@ -4234,6 +5599,10 @@ tu_init_empty_shaders(struct tu_device *dev)
     if (result != VK_SUCCESS)
        goto out;
  
@@ -25553,7 +27374,7 @@ index c383d49..11405ba 100644
     return VK_SUCCESS;
  
  out:
-@@ -4247,6 +5604,8 @@ out:
+@@ -4247,6 +5616,8 @@ out:
        vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs->base);
     if (dev->empty_fs_fdm)
        vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs_fdm->base);
@@ -25562,7 +27383,7 @@ index c383d49..11405ba 100644
     return result;
  }
  
-@@ -4258,6 +5617,7 @@ tu_destroy_empty_shaders(struct tu_device *dev)
+@@ -4258,6 +5629,7 @@ tu_destroy_empty_shaders(struct tu_device *dev)
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_gs->base);
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs->base);
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs_fdm->base);
@@ -25570,7 +27391,7 @@ index c383d49..11405ba 100644
  }
  
  void
-@@ -4274,6 +5634,8 @@ tu_shader_destroy(struct tu_device *dev,
+@@ -4274,6 +5646,8 @@ tu_shader_destroy(struct tu_device *dev,
     if (shader->pvtmem_bo)
        tu_bo_finish(dev, shader->pvtmem_bo);
  
