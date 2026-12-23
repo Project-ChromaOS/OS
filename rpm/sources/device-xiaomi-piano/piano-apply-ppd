@@ -5,7 +5,8 @@ PPD_CONF="/etc/tuned/ppd.conf"
 [ -f "$PPD_CONF" ] || exit 0
 [ -d /usr/lib/tuned/profiles/piano-balanced ] || exit 0
 
-cat > "$PPD_CONF" << 'EOF'
+TMP_CONF="$(mktemp)"
+cat > "$TMP_CONF" << 'EOF'
 [main]
 default=balanced
 battery_detection=true
@@ -20,9 +21,21 @@ performance=piano-performance
 balanced=piano-balanced
 EOF
 
-if command -v systemctl >/dev/null 2>&1; then
-  systemctl try-reload-or-restart tuned.service >/dev/null 2>&1 || true
-  systemctl try-reload-or-restart tuned-ppd.service >/dev/null 2>&1 || true
+CHANGED=0
+if ! cmp -s "$TMP_CONF" "$PPD_CONF"; then
+  install -m 0644 "$TMP_CONF" "$PPD_CONF"
+  CHANGED=1
+fi
+rm -f "$TMP_CONF"
+
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl reset-failed tuned.service tuned-ppd.service >/dev/null 2>&1 || true
+  if [ "$CHANGED" -eq 1 ]; then
+    systemctl try-restart tuned.service >/dev/null 2>&1 || true
+  fi
+  if systemctl is-enabled --quiet tuned-ppd.service 2>/dev/null && ! systemctl is-active --quiet tuned-ppd.service 2>/dev/null; then
+    systemctl start tuned-ppd.service >/dev/null 2>&1 || true
+  fi
 fi
 
 exit 0

@@ -12,16 +12,17 @@ case "$PROFILE" in
     TRIP2=90000
     ;;
   performance|throughput-performance)
+    [ -w /sys/devices/system/cpu/cpufreq/boost ] && echo 1 > /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || true
     P0_MAX=3532800
-    P6_MAX=4089600
+    P6_MAX=4320000
     GPU_MAX=1100000000
     RATE_US=250
     TRIP2=100000
     ;;
   balanced|balanced-battery|*)
-    P0_MAX=2400000
-    P6_MAX=2841600
-    GPU_MAX=734000000
+    P0_MAX=2745600
+    P6_MAX=3072000
+    GPU_MAX=1100000000
     RATE_US=500
     TRIP2=98000
     ;;

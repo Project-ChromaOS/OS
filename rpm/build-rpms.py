@@ -158,6 +158,13 @@ def stage_vaapi_tarball(out_tar: pathlib.Path) -> None:
     run(["tar", "-C", str(va_dir), "-czf", str(out_tar), "."])
 
 
+def stage_piano_perfd_tarball(out_tar: pathlib.Path) -> None:
+    perf_dir = REPO_ROOT / "rpm" / "sources" / "device-xiaomi-piano" / "piano-perfd"
+    if not perf_dir.is_dir():
+        raise FileNotFoundError(f"piano-perfd source directory missing: {perf_dir}")
+    run(["tar", "-C", str(perf_dir), "-czf", str(out_tar), "."])
+
+
 MESA_COMMIT = "2cb8e8d37358242a068e7449ced9058890141538"
 MESA_TARBALL_NAME = f"mesa-{MESA_COMMIT}.tar.bz2"
 MESA_UPSTREAM_URLS = [
@@ -347,6 +354,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     stage_ucm_tarball(dev_dir, sources_dir / "ucm-stage.tar.gz")
     stage_plymouth_tarball(sources_dir / "chromaos-plymouth.tar.gz")
     stage_vaapi_tarball(sources_dir / "vaapi-iris.tar.gz")
+    stage_piano_perfd_tarball(sources_dir / "piano-perfd.tar.gz")
     shutil.copy2(
         REPO_ROOT / "rpm" / "sources" / "vaapi-iris" / "50-chromaos-vaapi.conf",
         sources_dir / "50-chromaos-vaapi.conf",
@@ -357,6 +365,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     adreno_conf = f"TU_DEBUG={tu_dbg}\n" if tu_dbg else "# ChromaVK Adreno UBWC enabled by default\nTU_DEBUG=\n"
     (sources_dir / "50-chromaos-adreno.conf").write_text(adreno_conf, encoding="utf-8")
 
+    device_spec_name = f"{board['device_assets']['rpm_name']}.spec"
     spec_jobs = [
         ("chromaos-release.spec", []),
         ("chromaos-desktop-config.spec", []),
@@ -376,7 +385,6 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
                 "--define", f"fwver {fwver}",
             ],
         ),
-        (f"{board['device_assets']['rpm_name']}.spec", []),
     ]
 
     with chroot_mounts(builder, with_qemu=False):
@@ -409,15 +417,18 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     )
     shutil.copy2(REPO_ROOT / "rpm" / "sources" / "hexagonrpc-0.5.0.tar.gz", cc_top / "SOURCES" / "hexagonrpc-0.5.0.tar.gz")
     shutil.copy2(REPO_ROOT / "rpm" / "sources" / "hexagonrpc-0.5.0-overlay-odm.patch", cc_top / "SOURCES" / "hexagonrpc-0.5.0-overlay-odm.patch")
-    for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec", "chromaos-iio-sensor-proxy.spec"):
+    for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec", "chromaos-iio-sensor-proxy.spec", device_spec_name):
         shutil.copy2(specs_dir / cc_spec, cc_top / "SPECS" / cc_spec)
+    for item in sources_dir.iterdir():
+        if item.is_file():
+            shutil.copy2(item, cc_top / "SOURCES" / item.name)
 
     use_qemu = (host_builder_arch() != "aarch64")
     # GNU tar >= 1.35 calls openat2(), which older qemu-aarch64-static rejects with ENOSYS
     tar_def = ["--define", "__tar /usr/bin/bsdtar"] if use_qemu else []
 
     with chroot_mounts(cc_builder, with_qemu=use_qemu):
-        for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec"):
+        for cc_spec in ("chromaos-vaapi-iris.spec", "chromaos-libssc.spec", "chromaos-hexagonrpc.spec", device_spec_name):
             chroot_exec(
                 cc_builder,
                 [

@@ -1,3 +1,6 @@
 #!/bin/sh
 set -u
+if [ -x /usr/bin/piano-perfctl ] && /usr/bin/piano-perfctl reload >/dev/null 2>&1; then
+  exit 0
+fi
 exec /usr/libexec/chromaos/piano-apply-power-profile balanced

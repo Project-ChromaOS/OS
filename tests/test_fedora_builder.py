@@ -91,9 +91,14 @@ class TestFedoraBuilder(unittest.TestCase):
             "10-chromaos-piano-denial-outputs.conf",
             "denial-settings-piano.json",
             "denial-mobile.service",
+            "piano-perfd.service",
         ):
             p = piano / name
             self.assertTrue(p.is_file(), f"Missing piano source: {p}")
+            self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
+        for name in ("Makefile", "piano_perf.h", "piano_policy.c", "piano_sysfs.c", "piano_perfd.c", "piano_perfctl.c"):
+            p = piano / "piano-perfd" / name
+            self.assertTrue(p.is_file(), f"Missing piano-perfd source: {p}")
             self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
         sensors_rule = (piano / "81-chromaos-piano-sensors.rules").read_text(encoding="utf-8")
         self.assertIn('ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"', sensors_rule)
@@ -182,6 +187,17 @@ class TestFedoraBuilder(unittest.TestCase):
             REPO_ROOT / "infra" / "vps" / "sync-denial" / "chromaos-sync-denial",
         ):
             ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+
+    def test_piano_perfd_compile_and_policy_selftest(self) -> None:
+        src_dir = REPO_ROOT / "rpm" / "sources" / "device-xiaomi-piano" / "piano-perfd"
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = pathlib.Path(tmp) / "piano-perfd"
+            shutil.copytree(src_dir, tdir)
+            if shutil.which("gcc"):
+                subprocess.run(["make", "-C", str(tdir), "CC=gcc", "test"], check=True)
+            if shutil.which("aarch64-linux-gnu-gcc"):
+                subprocess.run(["make", "-C", str(tdir), "clean"], check=True)
+                subprocess.run(["make", "-C", str(tdir), "CC=aarch64-linux-gnu-gcc", "all"], check=True)
 
     def test_rpm_specs_present(self) -> None:
         specs = {p.name for p in (REPO_ROOT / "rpm" / "specs").glob("*.spec")}

@@ -3,7 +3,7 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        16%{?dist}
+Release:        18%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
 License:        LicenseRef-MITNC-1.0
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
@@ -51,6 +51,8 @@ Source38:       chromaos-xiaomi-piano.repo
 Source39:       10-chromaos-piano-denial-outputs.conf
 Source40:       denial-settings-piano.json
 Source41:       denial-mobile.service
+Source42:       piano-perfd.tar.gz
+Source43:       piano-perfd.service
 
 AutoReqProv:    no
 Requires:       systemd
@@ -64,10 +66,20 @@ Requires:       chromaos-hexagonrpc
 Hardware enablement package for Xiaomi Pad 8 Pro (piano / Qualcomm SM8750)
 on ChromaOS (Fedora 45): early DRM bring-up, Novatek NT36532E THP touchscreen
 daemon, IRQ affinity & thermal tuning, Zikway gamepad remap, udev rules, and
-ALSA UCM2 quad-speaker audio topology.
+ALSA UCM2 quad-speaker audio topology, and native C dynamic performance & thermal scheduler (piano-perfd).
+
+%prep
+%setup -q -c -T -n %{name}-%{version}
+mkdir -p piano-perfd
+%{__tar} -xzf %{SOURCE42} -C piano-perfd
+
+%build
+%make_build -C piano-perfd CFLAGS="%{optflags} -Wall -Wextra -Werror -D_GNU_SOURCE" LDFLAGS="%{?build_ldflags}"
 
 %install
 rm -rf %{buildroot}
+install -Dpm 0755 piano-perfd/piano-perfd %{buildroot}%{_sbindir}/piano-perfd
+install -Dpm 0755 piano-perfd/piano-perfctl %{buildroot}%{_bindir}/piano-perfctl
 install -Dpm 0755 %{SOURCE0} %{buildroot}%{_sbindir}/piano-touchd
 install -Dpm 0755 %{SOURCE1} %{buildroot}%{_sbindir}/i2c-diag
 install -Dpm 0755 %{SOURCE2} %{buildroot}%{_bindir}/zikway-xbox-remap
@@ -112,34 +124,48 @@ install -Dpm 0644 %{SOURCE38} %{buildroot}%{_sysconfdir}/yum.repos.d/chromaos-xi
 install -Dpm 0644 %{SOURCE39} %{buildroot}%{_sysconfdir}/denial/outputs.conf.d/10-chromaos-piano.conf
 install -Dpm 0644 %{SOURCE40} %{buildroot}%{_sysconfdir}/xdg/denial/settings.json
 install -Dpm 0644 %{SOURCE41} %{buildroot}%{_unitdir}/denial-mobile.service
+install -Dpm 0644 %{SOURCE43} %{buildroot}%{_unitdir}/piano-perfd.service
 
 mkdir -p %{buildroot}%{_datadir}/alsa
-tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
+%{__tar} -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
 
 %post
-%systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+%systemd_post piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service piano-perfd.service zikway-xbox-remap.service
+if [ "$1" -ge 2 ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --no-reload preset piano-perfd.service >/dev/null 2>&1 || true
+fi
 systemd-tmpfiles --create %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf >/dev/null 2>&1 || true
 udevadm control --reload-rules >/dev/null 2>&1 || true
-%{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
+if [ -d /run/systemd/system ]; then
+    %{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
+    if systemctl is-enabled --quiet piano-perfd.service 2>/dev/null; then
+        systemctl restart piano-perfd.service >/dev/null 2>&1 || true
+    fi
+fi
 
 %triggerin -- tuned-ppd
-%{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
+if [ -d /run/systemd/system ]; then
+    %{_libexecdir}/chromaos/piano-apply-ppd >/dev/null 2>&1 || true
+fi
 
 %preun
-%systemd_preun piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service zikway-xbox-remap.service
+%systemd_preun piano-early-drm.service piano-rtc-sync.service piano-bt-addr.service piano-wifi-mac.service piano-adsp-sensors.service piano-backlight-floor.service piano-touchd.service piano-irq-affinity.service piano-perf-tune.service piano-perfd.service zikway-xbox-remap.service
 
 %postun
-%systemd_postun_with_restart piano-touchd.service zikway-xbox-remap.service
+%systemd_postun_with_restart piano-touchd.service piano-perfd.service zikway-xbox-remap.service
 
 %files
+%{_sbindir}/piano-perfd
 %{_sbindir}/piano-touchd
 %{_sbindir}/i2c-diag
+%{_bindir}/piano-perfctl
 %{_bindir}/zikway-xbox-remap
 %{_libexecdir}/chromaos/
 %{_unitdir}/piano-early-drm.service
 %{_unitdir}/piano-touchd.service
 %{_unitdir}/piano-irq-affinity.service
 %{_unitdir}/piano-perf-tune.service
+%{_unitdir}/piano-perfd.service
 %{_unitdir}/zikway-xbox-remap.service
 %{_unitdir}/piano-rtc-sync.service
 %{_unitdir}/piano-bt-addr.service

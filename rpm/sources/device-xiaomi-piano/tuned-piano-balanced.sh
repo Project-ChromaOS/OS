@@ -1,6 +1,9 @@
 #!/bin/sh
 set -u
 start() {
+  if [ -x /usr/bin/piano-perfctl ] && /usr/bin/piano-perfctl profile --sync-only balanced >/dev/null 2>&1; then
+    return 0
+  fi
   /usr/libexec/chromaos/piano-apply-power-profile balanced
 }
 stop() {

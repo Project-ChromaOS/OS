@@ -256,6 +256,7 @@ def bootstrap_rootfs(
                 "piano-touchd",
                 "piano-irq-affinity",
                 "piano-perf-tune",
+                "piano-perfd",
                 "zikway-xbox-remap",
                 "chromaos-flatpak-flathub",
             ]:
