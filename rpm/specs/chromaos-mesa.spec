@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        17.chromaos%{?dist}
+Release:        18.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,15 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-18.chromaos
+- Fix VK_KHR_ray_tracing_pipeline and SER rt_ho_execute_shader ignoring
+  SpvRayFlagsSkipClosestHitShaderKHRMask, which caused shadow-ray infinite
+  recursion, fiber-stack overflow, GPU hangs, and BR_SP page faults
+- Promote hoisted RT stage system values via nir_lower_vars_to_ssa before
+  nir_lower_vars_to_explicit_types to eliminate unnecessary global scratch spills
+- Add ACCESS_CAN_REORDER, exact struct alignment hints, and coalesced SBT/raygen
+  table loads across tu_pipeline_rt.cc and tu_nir_lower_ray_query.cc
+
 * Tue Dec 22 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-17.chromaos
 - Implement VK_EXT_shader_long_vector (SPV_EXT_long_vector, maxVectorComponents = 1024)
 - Implement VK_EXT_shader_subgroup_partitioned and VK_NV_shader_subgroup_partitioned
