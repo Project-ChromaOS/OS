@@ -24,12 +24,13 @@ jobs:
           for f in rpm/sources/device-xiaomi-piano/piano-*; do
             [ -f "$f" ] && case "$f" in *.service) ;; *) sh -n "$f" ;; esac
           done
-          python3 -m py_compile tools/*.py rpm/*.py rpm/sources/chromaos-firstboot/*.py tests/*.py infra/vps/traffic-guard/chromaos-traffic-guard
+          python3 -m py_compile tools/*.py rpm/*.py rpm/sources/chromaos-firstboot/*.py tests/*.py infra/vps/traffic-guard/chromaos-traffic-guard infra/vps/sync-denial/chromaos-sync-denial
 
       - name: Validate board & edition configs
         run: |
           python3 tools/validate-board.py --board xiaomi-piano --desktop oobe
           python3 tools/validate-board.py --board xiaomi-piano --desktop kde --profile gaming
+          python3 tools/validate-board.py --board xiaomi-piano --desktop denial-mobile
           python3 tools/validate-board.py --board xiaomi-piano --desktop gnome
 
       - name: Build static ARM64 initramfs & run unit tests

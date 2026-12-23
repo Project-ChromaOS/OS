@@ -2,6 +2,7 @@
 """Unit tests for ChromaOS Fedora 45 distribution builder."""
 from __future__ import annotations
 
+import ast
 import importlib.util
 import pathlib
 import shutil
@@ -172,6 +173,15 @@ class TestFedoraBuilder(unittest.TestCase):
             self.assertIn("XMODIFIERS=@im=fcitx", (root / "cfg" / "environment.d" / "60-chromaos-im.conf").read_text(encoding="utf-8"))
             self.assertIn("Name=rime", (root / "cfg" / "fcitx5" / "profile").read_text(encoding="utf-8"))
             self.assertIn("schema: pinyin_simp", (root / "data" / "fcitx5" / "rime" / "default.custom.yaml").read_text(encoding="utf-8"))
+
+        for py_path in (
+            *REPO_ROOT.glob("tools/*.py"),
+            *REPO_ROOT.glob("rpm/*.py"),
+            *REPO_ROOT.glob("rpm/sources/chromaos-firstboot/*.py"),
+            REPO_ROOT / "infra" / "vps" / "traffic-guard" / "chromaos-traffic-guard",
+            REPO_ROOT / "infra" / "vps" / "sync-denial" / "chromaos-sync-denial",
+        ):
+            ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
 
     def test_rpm_specs_present(self) -> None:
         specs = {p.name for p in (REPO_ROOT / "rpm" / "specs").glob("*.spec")}

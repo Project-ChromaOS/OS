@@ -222,10 +222,10 @@ def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) 
 
     acct_dir = pathlib.Path("/var/lib/AccountsService/users")
     acct_dir.mkdir(parents=True, exist_ok=True)
-        (acct_dir / user).write_text(
-            f"[User]\nLanguage={lang}\nSystemAccount=false\n",
-            encoding="utf-8",
-        )
+    (acct_dir / user).write_text(
+        f"[User]\nLanguage={lang}\nSystemAccount=false\n",
+        encoding="utf-8",
+    )
 
 
 def configure_denial_mobile_system(user: str, autologin: bool) -> None:
