@@ -155,12 +155,15 @@ def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) 
         return
     home = pathlib.Path(pw.pw_dir)
     cfg_dir = home / ".config"
+    local_dir = home / ".local"
     cfg_dir.mkdir(parents=True, exist_ok=True)
+    local_dir.mkdir(parents=True, exist_ok=True)
 
-    (cfg_dir / "plasma-localerc").write_text(
-        f"[Formats]\nLANG={lang}\n\n[Translations]\nLANGUAGE={lang_code}\n",
-        encoding="utf-8",
-    )
+    if desktop == "kde":
+        (cfg_dir / "plasma-localerc").write_text(
+            f"[Formats]\nLANG={lang}\n\n[Translations]\nLANGUAGE={lang_code}\n",
+            encoding="utf-8",
+        )
 
     if fcitx:
         env_dir = cfg_dir / "environment.d"
@@ -169,6 +172,33 @@ def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) 
             "XMODIFIERS=@im=fcitx\n",
             encoding="utf-8",
         )
+        if desktop == "denial-mobile":
+            fcitx_dir = cfg_dir / "fcitx5"
+            fcitx_dir.mkdir(parents=True, exist_ok=True)
+            (fcitx_dir / "profile").write_text(
+                "[Groups/0]\n"
+                "Name=Default\n"
+                "Default Layout=us\n"
+                "DefaultIM=keyboard-us\n\n"
+                "[Groups/0/Items/0]\n"
+                "Name=keyboard-us\n"
+                "Layout=\n\n"
+                "[Groups/0/Items/1]\n"
+                "Name=rime\n"
+                "Layout=\n\n"
+                "[GroupOrder]\n"
+                "0=Default\n",
+                encoding="utf-8",
+            )
+            rime_dir = local_dir / "share" / "fcitx5" / "rime"
+            rime_dir.mkdir(parents=True, exist_ok=True)
+            (rime_dir / "default.custom.yaml").write_text(
+                "patch:\n"
+                "  schema_list:\n"
+                "    - schema: pinyin_simp\n"
+                "    - schema: luna_pinyin_simp\n",
+                encoding="utf-8",
+            )
 
     if desktop == "kde":
         (cfg_dir / "kwinrc").write_text(
@@ -182,19 +212,112 @@ def configure_user_desktop_env(user: str, lang: str, desktop: str, fcitx: bool) 
             encoding="utf-8",
         )
 
-    for root, dirs, files in os.walk(cfg_dir):
-        os.chown(root, pw.pw_uid, pw.pw_gid)
-        for d in dirs:
-            os.chown(os.path.join(root, d), pw.pw_uid, pw.pw_gid)
-        for f in files:
-            os.chown(os.path.join(root, f), pw.pw_uid, pw.pw_gid)
+    for base_dir in (cfg_dir, local_dir):
+        for root, dirs, files in os.walk(base_dir):
+            os.chown(root, pw.pw_uid, pw.pw_gid)
+            for d in dirs:
+                os.chown(os.path.join(root, d), pw.pw_uid, pw.pw_gid)
+            for f in files:
+                os.chown(os.path.join(root, f), pw.pw_uid, pw.pw_gid)
 
     acct_dir = pathlib.Path("/var/lib/AccountsService/users")
     acct_dir.mkdir(parents=True, exist_ok=True)
-    (acct_dir / user).write_text(
-        f"[User]\nLanguage={lang}\nSystemAccount=false\n",
+        (acct_dir / user).write_text(
+            f"[User]\nLanguage={lang}\nSystemAccount=false\n",
+            encoding="utf-8",
+        )
+
+
+def configure_denial_mobile_system(user: str, autologin: bool) -> None:
+    session_conf = pathlib.Path("/etc/denial/session.conf")
+    session_conf.parent.mkdir(parents=True, exist_ok=True)
+    managed_keys = (
+        "DENIAL_SHELL_PROFILE",
+        "DENIAL_CPU_PLACEMENT",
+        "DENIAL_UI_CPU_MIN",
+        "DENIAL_RENDER_AHEAD",
+        "DENIAL_NO_SIM_PIN",
+        "TERMINAL",
+        "XMODIFIERS",
+    )
+    existing_lines: list[str] = []
+    if session_conf.is_file():
+        for line in session_conf.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip() == "# --- ChromaOS Denial Mobile defaults ---":
+                continue
+            if any(line.startswith(f"{k}=") or line.startswith(f"export {k}=") for k in managed_keys):
+                continue
+            existing_lines.append(line)
+    defaults_block = [
+        "# --- ChromaOS Denial Mobile defaults ---",
+        "DENIAL_SHELL_PROFILE=mobile",
+        "DENIAL_CPU_PLACEMENT=1",
+        "DENIAL_UI_CPU_MIN=1024",
+        "DENIAL_RENDER_AHEAD=1",
+        "DENIAL_NO_SIM_PIN=1",
+        "TERMINAL=kitty",
+        "XMODIFIERS=@im=fcitx",
+    ]
+    merged = "\n".join(existing_lines).rstrip()
+    content = f"{merged}\n\n" if merged else ""
+    session_conf.write_text(content + "\n".join(defaults_block) + "\n", encoding="utf-8")
+
+    if not pathlib.Path("/usr/lib/systemd/system/denial-mobile.service").is_file():
+        unit_file = pathlib.Path("/etc/systemd/system/denial-mobile.service")
+        unit_file.parent.mkdir(parents=True, exist_ok=True)
+        unit_file.write_text(
+            "[Unit]\n"
+            "Description=Denial Mobile graphical session\n"
+            "ConditionPathExists=/etc/systemd/system/denial-mobile.service.d/user.conf\n"
+            "After=systemd-logind.service systemd-user-sessions.service dbus.service systemd-udev-trigger.service plymouth-quit-wait.service\n"
+            "After=getty@tty1.service kmsconvt@tty1.service\n"
+            "Conflicts=getty@tty1.service kmsconvt@tty1.service\n"
+            "StartLimitIntervalSec=120\n"
+            "StartLimitBurst=5\n\n"
+            "[Service]\n"
+            "Type=simple\n"
+            "PAMName=login\n"
+            "TTYPath=/dev/tty1\n"
+            "TTYReset=yes\n"
+            "TTYVHangup=yes\n"
+            "TTYVTDisallocate=yes\n"
+            "StandardInput=tty-fail\n"
+            "StandardOutput=journal\n"
+            "StandardError=journal\n"
+            "UtmpIdentifier=tty1\n"
+            "UtmpMode=user\n"
+            "WorkingDirectory=~\n"
+            "Environment=XDG_SESSION_TYPE=wayland\n"
+            "Environment=XDG_SESSION_CLASS=user\n"
+            "Environment=XDG_SESSION_DESKTOP=Denial\n"
+            "Environment=XDG_CURRENT_DESKTOP=Denial\n"
+            "Environment=LIBSEAT_BACKEND=logind\n"
+            "EnvironmentFile=-/etc/denial/session.conf\n"
+            "CacheDirectory=denial\n"
+            "CacheDirectoryMode=0700\n"
+            "Environment=DENIAL_GPU_CACHE_DIR=/var/cache/denial\n"
+            "ExecStart=/usr/bin/denial-session\n"
+            "AmbientCapabilities=CAP_SYS_NICE\n"
+            "LimitRTPRIO=10\n"
+            "Restart=on-failure\n"
+            "RestartSec=1\n"
+            "TimeoutStopSec=15\n\n"
+            "[Install]\n"
+            "WantedBy=graphical.target\n"
+            "Alias=display-manager.service\n",
+            encoding="utf-8",
+        )
+
+    dropin_dir = pathlib.Path("/etc/systemd/system/denial-mobile.service.d")
+    dropin_dir.mkdir(parents=True, exist_ok=True)
+    exec_cmd = "/usr/bin/denial-session" if autologin else "/usr/bin/denial-session --start-locked"
+    (dropin_dir / "user.conf").write_text(
+        f"[Service]\nUser={user}\nExecStart=\nExecStart={exec_cmd}\n",
         encoding="utf-8",
     )
+    run_cmd(["systemctl", "disable", "greetd.service"], check=False)
+    run_cmd(["systemctl", "daemon-reload"], check=False)
+    run_cmd(["systemctl", "enable", "--force", "denial-mobile.service"], check=False)
 
 
 class InstallWorker(QThread):
@@ -263,9 +386,14 @@ class InstallWorker(QThread):
                     pkgs.append("glibc-langpack-en")
                     opt_pkgs.append("langpacks-en")
                 if fcitx:
-                    opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-qt", "fcitx5-gtk"])
-                    if desktop != "kde":
-                        opt_pkgs.append("fcitx5-autostart")
+                    if desktop == "denial-mobile":
+                        opt_pkgs.extend(["fcitx5", "fcitx5-rime", "fcitx5-gtk", "fcitx5-autostart"])
+                    else:
+                        opt_pkgs.extend(["fcitx5", "fcitx5-chinese-addons", "fcitx5-configtool", "fcitx5-qt", "fcitx5-gtk"])
+                        if desktop != "kde":
+                            opt_pkgs.append("fcitx5-autostart")
+                if desktop == "denial-mobile" and pathlib.Path("/etc/pki/rpm-gpg/RPM-GPG-KEY-denial").is_file():
+                    run_cmd(["rpm", "--import", "/etc/pki/rpm-gpg/RPM-GPG-KEY-denial"], check=False)
                 if gaming and "gaming" in editions:
                     opt_pkgs.extend(editions["gaming"].get("optional_packages", []))
 
@@ -300,7 +428,9 @@ class InstallWorker(QThread):
                     except Exception:
                         pass
 
-                if autologin:
+                if desktop == "denial-mobile":
+                    configure_denial_mobile_system(user, autologin)
+                elif autologin:
                     if desktop == "kde":
                         d = pathlib.Path("/etc/sddm.conf.d")
                         d.mkdir(parents=True, exist_ok=True)

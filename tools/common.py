@@ -253,3 +253,145 @@ def configure_fedora_mirror_repos(rootfs: pathlib.Path) -> None:
         f"baseurl={mirror}/updates/$releasever/Everything/$basearch/\n",
         encoding="utf-8",
     )
+
+
+DENIAL_MOBILE_SERVICE_UNIT = """\
+[Unit]
+Description=Denial Mobile graphical session
+ConditionPathExists=/etc/systemd/system/denial-mobile.service.d/user.conf
+After=systemd-logind.service systemd-user-sessions.service dbus.service systemd-udev-trigger.service plymouth-quit-wait.service
+After=getty@tty1.service kmsconvt@tty1.service
+Conflicts=getty@tty1.service kmsconvt@tty1.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+WorkingDirectory=~
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_SESSION_CLASS=user
+Environment=XDG_SESSION_DESKTOP=Denial
+Environment=XDG_CURRENT_DESKTOP=Denial
+Environment=LIBSEAT_BACKEND=logind
+EnvironmentFile=-/etc/denial/session.conf
+CacheDirectory=denial
+CacheDirectoryMode=0700
+Environment=DENIAL_GPU_CACHE_DIR=/var/cache/denial
+ExecStart=/usr/bin/denial-session
+AmbientCapabilities=CAP_SYS_NICE
+LimitRTPRIO=10
+Restart=on-failure
+RestartSec=1
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical.target
+Alias=display-manager.service
+"""
+
+
+def configure_fcitx5_user(config_home: pathlib.Path, data_home: pathlib.Path) -> None:
+    """Seed native Wayland fcitx5 + Simplified Chinese Rime defaults."""
+    env_dir = config_home / "environment.d"
+    env_dir.mkdir(parents=True, exist_ok=True)
+    (env_dir / "60-chromaos-im.conf").write_text("XMODIFIERS=@im=fcitx\n", encoding="utf-8")
+
+    fcitx_dir = config_home / "fcitx5"
+    fcitx_dir.mkdir(parents=True, exist_ok=True)
+    (fcitx_dir / "profile").write_text(
+        "[Groups/0]\n"
+        "Name=Default\n"
+        "Default Layout=us\n"
+        "DefaultIM=keyboard-us\n\n"
+        "[Groups/0/Items/0]\n"
+        "Name=keyboard-us\n"
+        "Layout=\n\n"
+        "[Groups/0/Items/1]\n"
+        "Name=rime\n"
+        "Layout=\n\n"
+        "[GroupOrder]\n"
+        "0=Default\n",
+        encoding="utf-8",
+    )
+
+    rime_dir = data_home / "fcitx5" / "rime"
+    rime_dir.mkdir(parents=True, exist_ok=True)
+    (rime_dir / "default.custom.yaml").write_text(
+        "patch:\n"
+        "  schema_list:\n"
+        "    - schema: pinyin_simp\n"
+        "    - schema: luna_pinyin_simp\n",
+        encoding="utf-8",
+    )
+
+
+def configure_denial_mobile_session(root: pathlib.Path, username: str, *, autologin: bool = True) -> None:
+    """Configure Denial Mobile shell profile and PAM login user session under root."""
+    session_conf = root / "etc" / "denial" / "session.conf"
+    session_conf.parent.mkdir(parents=True, exist_ok=True)
+    managed_keys = (
+        "DENIAL_SHELL_PROFILE",
+        "DENIAL_CPU_PLACEMENT",
+        "DENIAL_UI_CPU_MIN",
+        "DENIAL_RENDER_AHEAD",
+        "DENIAL_NO_SIM_PIN",
+        "TERMINAL",
+        "XMODIFIERS",
+    )
+    existing_lines: list[str] = []
+    if session_conf.is_file():
+        for line in session_conf.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip() == "# --- ChromaOS Denial Mobile defaults ---":
+                continue
+            if any(line.startswith(f"{k}=") or line.startswith(f"export {k}=") for k in managed_keys):
+                continue
+            existing_lines.append(line)
+    defaults_block = [
+        "# --- ChromaOS Denial Mobile defaults ---",
+        "DENIAL_SHELL_PROFILE=mobile",
+        "DENIAL_CPU_PLACEMENT=1",
+        "DENIAL_UI_CPU_MIN=1024",
+        "DENIAL_RENDER_AHEAD=1",
+        "DENIAL_NO_SIM_PIN=1",
+        "TERMINAL=kitty",
+        "XMODIFIERS=@im=fcitx",
+    ]
+    merged = "\n".join(existing_lines).rstrip()
+    content = f"{merged}\n\n" if merged else ""
+    session_conf.write_text(content + "\n".join(defaults_block) + "\n", encoding="utf-8")
+
+    packaged_unit = root / "usr" / "lib" / "systemd" / "system" / "denial-mobile.service"
+    etc_unit = root / "etc" / "systemd" / "system" / "denial-mobile.service"
+    if packaged_unit.is_file():
+        target_unit = "/usr/lib/systemd/system/denial-mobile.service"
+    else:
+        etc_unit.parent.mkdir(parents=True, exist_ok=True)
+        etc_unit.write_text(DENIAL_MOBILE_SERVICE_UNIT, encoding="utf-8")
+        target_unit = "/etc/systemd/system/denial-mobile.service"
+
+    dropin_dir = root / "etc" / "systemd" / "system" / "denial-mobile.service.d"
+    dropin_dir.mkdir(parents=True, exist_ok=True)
+    exec_cmd = "/usr/bin/denial-session" if autologin else "/usr/bin/denial-session --start-locked"
+    (dropin_dir / "user.conf").write_text(
+        f"[Service]\nUser={username}\nExecStart=\nExecStart={exec_cmd}\n",
+        encoding="utf-8",
+    )
+
+    etc_systemd = root / "etc" / "systemd" / "system"
+    wants_dir = etc_systemd / "graphical.target.wants"
+    wants_dir.mkdir(parents=True, exist_ok=True)
+    for stale in (wants_dir / "greetd.service", etc_systemd / "display-manager.service", wants_dir / "denial-mobile.service"):
+        if stale.is_symlink() or stale.exists():
+            stale.unlink()
+    (wants_dir / "denial-mobile.service").symlink_to(target_unit)
+    (etc_systemd / "display-manager.service").symlink_to(target_unit)

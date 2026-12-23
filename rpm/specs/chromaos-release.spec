@@ -2,7 +2,7 @@
 
 Name:           chromaos-release
 Version:        45
-Release:        11%{?dist}
+Release:        14%{?dist}
 Summary:        ChromaOS 45 release identity, systemd presets, and sysctl defaults
 License:        LicenseRef-MITNC-1.0
 URL:            https://code002.xyz
@@ -18,6 +18,8 @@ Source6:        chromaos-plymouth.tar.gz
 Source7:        chromaos-plymouth-hold
 Source8:        10-chromaos-hold.conf
 Source9:        RPM-GPG-KEY-chromaos
+Source10:       denial.repo
+Source11:       RPM-GPG-KEY-denial
 
 Requires:       fedora-release >= 45
 Requires:       systemd
@@ -47,6 +49,8 @@ chmod 0644 %{buildroot}%{_datadir}/plymouth/themes/chromaos/*
 install -Dpm 0755 %{SOURCE7} %{buildroot}%{_libexecdir}/chromaos/chromaos-plymouth-hold
 install -Dpm 0644 %{SOURCE8} %{buildroot}%{_unitdir}/plymouth-quit.service.d/10-chromaos-hold.conf
 install -Dpm 0644 %{SOURCE9} %{buildroot}%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-chromaos
+install -Dpm 0644 %{SOURCE10} %{buildroot}%{_sysconfdir}/yum.repos.d/denial.repo
+install -Dpm 0644 %{SOURCE11} %{buildroot}%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-denial
 mkdir -p %{buildroot}%{_sysconfdir}/issue.d
 cat > %{buildroot}%{_sysconfdir}/issue.d/10-chromaos.issue <<'EOF'
 ChromaOS 45 (\n \l)
@@ -104,4 +108,6 @@ fi
 %{_libexecdir}/chromaos/chromaos-plymouth-hold
 %{_unitdir}/plymouth-quit.service.d/10-chromaos-hold.conf
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-chromaos
+%config(noreplace) %{_sysconfdir}/yum.repos.d/denial.repo
+%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-denial
 %config(noreplace) %{_sysconfdir}/fastfetch/config.jsonc

@@ -315,7 +315,7 @@ def build_all_rpms(board_name: str, work_dir: pathlib.Path, clean: bool) -> path
     # Generate synced editions.json for chromaos-firstboot from editions/*.yaml
     editions_bundle = {
         name: load_edition(name)
-        for name in ("kde", "gnome", "gaming")
+        for name in ("kde", "gnome", "denial-mobile", "gaming")
     }
     (sources_dir / "editions.json").write_text(
         json.dumps(editions_bundle, indent=2) + "\n",

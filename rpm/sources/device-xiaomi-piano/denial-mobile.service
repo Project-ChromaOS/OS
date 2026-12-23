@@ -1,0 +1,41 @@
+[Unit]
+Description=Denial Mobile graphical session
+ConditionPathExists=/etc/systemd/system/denial-mobile.service.d/user.conf
+After=systemd-logind.service systemd-user-sessions.service dbus.service systemd-udev-trigger.service plymouth-quit-wait.service
+After=getty@tty1.service kmsconvt@tty1.service
+Conflicts=getty@tty1.service kmsconvt@tty1.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+WorkingDirectory=~
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_SESSION_CLASS=user
+Environment=XDG_SESSION_DESKTOP=Denial
+Environment=XDG_CURRENT_DESKTOP=Denial
+Environment=LIBSEAT_BACKEND=logind
+EnvironmentFile=-/etc/denial/session.conf
+CacheDirectory=denial
+CacheDirectoryMode=0700
+Environment=DENIAL_GPU_CACHE_DIR=/var/cache/denial
+ExecStart=/usr/bin/denial-session
+AmbientCapabilities=CAP_SYS_NICE
+LimitRTPRIO=10
+Restart=on-failure
+RestartSec=1
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical.target
+Alias=display-manager.service

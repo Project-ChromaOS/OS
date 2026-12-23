@@ -39,6 +39,7 @@ ApplicationWindow {
         dSub: "按需在线下载并配置你喜欢的桌面形态：",
         kdeT: "KDE Plasma 6", kdeTag: "推荐", kdeD: "触控与桌面生产力兼备，含系统信息与硬件加速（约 900 MiB）",
         gnmT: "GNOME", gnmTag: "手势交互", gnmD: "简洁现代的全屏概览与平板手势体验（约 750 MiB）",
+        denialT: "Denial Mobile", denialTag: "触控移动端", denialD: "Rust + Flutter 驱动的现代平板触控壳，外接显示器自动切桌面模式（约 450 MiB）",
         minT: "极简命令行模式", minTag: "0 MiB", minD: "仅保留基础系统与 SSH，不下载图形桌面",
         gaming: "附加 Gaming 游戏增强套件（Gamescope · MangoHud · Waydroid · FEX-Emu）",
         fcitx: "安装中文拼音输入法（Fcitx5）",
@@ -69,6 +70,7 @@ ApplicationWindow {
         dSub: "Your selected environment will be downloaded and configured:",
         kdeT: "KDE Plasma 6", kdeTag: "Recommended", kdeD: "Full tablet & desktop experience with Info Center (~900 MiB)",
         gnmT: "GNOME", gnmTag: "Touch Gestures", gnmD: "Clean gesture-driven workspace (~750 MiB)",
+        denialT: "Denial Mobile", denialTag: "Touch Shell", denialD: "Rust + Flutter touch-first tablet shell with convergent external monitor mode (~450 MiB)",
         minT: "Minimal Console / SSH", minTag: "0 MiB", minD: "Core base system & SSH only, zero extra download",
         gaming: "Add Gaming Suite (Gamescope · MangoHud · Waydroid · FEX-Emu)",
         fcitx: "Add Chinese Pinyin Input Method (Fcitx5)",
@@ -215,7 +217,7 @@ ApplicationWindow {
         id: sheet
         anchors.centerIn: parent
         width: Math.min(parent.width - 56, 780)
-        height: Math.min(parent.height - 40, 660)
+        height: Math.min(parent.height - 32, 720)
         radius: 22
         color: "#FFFFFF"
         border.width: 1
@@ -403,22 +405,36 @@ ApplicationWindow {
                         spacing: 10
                         Text { text: t("dTitle"); font.pixelSize: 23; font.weight: Font.Bold; color: "#0F172A" }
                         Text { text: t("dSub"); font.pixelSize: 13; color: "#64748B" }
-                        CardOption {
-                            titleText: t("kdeT"); subText: t("kdeD"); tagText: t("kdeTag")
-                            selected: win.selectedDe === "kde"; onTapped: win.selectedDe = "kde"
+                        ScrollView {
+                            id: desktopScroll
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            ColumnLayout {
+                                width: desktopScroll.availableWidth - 6
+                                spacing: 8
+                                CardOption {
+                                    titleText: t("kdeT"); subText: t("kdeD"); tagText: t("kdeTag")
+                                    selected: win.selectedDe === "kde"; onTapped: win.selectedDe = "kde"
+                                }
+                                CardOption {
+                                    titleText: t("gnmT"); subText: t("gnmD"); tagText: t("gnmTag")
+                                    selected: win.selectedDe === "gnome"; onTapped: win.selectedDe = "gnome"
+                                }
+                                CardOption {
+                                    titleText: t("denialT"); subText: t("denialD"); tagText: t("denialTag")
+                                    selected: win.selectedDe === "denial-mobile"; onTapped: win.selectedDe = "denial-mobile"
+                                }
+                                CardOption {
+                                    titleText: t("minT"); subText: t("minD"); tagText: t("minTag")
+                                    selected: win.selectedDe === "minimal"; onTapped: win.selectedDe = "minimal"
+                                }
+                                CheckBox { id: gamingChk; text: t("gaming"); checked: false }
+                                CheckBox { id: fcitxChk; text: t("fcitx"); checked: win.lang === "zh" }
+                            }
                         }
-                        CardOption {
-                            titleText: t("gnmT"); subText: t("gnmD"); tagText: t("gnmTag")
-                            selected: win.selectedDe === "gnome"; onTapped: win.selectedDe = "gnome"
-                        }
-                        CardOption {
-                            titleText: t("minT"); subText: t("minD"); tagText: t("minTag")
-                            selected: win.selectedDe === "minimal"; onTapped: win.selectedDe = "minimal"
-                        }
-                        CheckBox { id: gamingChk; text: t("gaming"); checked: false }
-                        CheckBox { id: fcitxChk; text: t("fcitx"); checked: win.lang === "zh" }
                         Text { id: errBanner; visible: false; color: "#DC2626"; font.pixelSize: 13 }
-                        Item { Layout.fillHeight: true }
                     }
 
                     // Page 4: Installing
@@ -489,8 +505,8 @@ ApplicationWindow {
                             if (win.step === 3) {
                                 if (win.selectedDe !== "minimal" && !backend.netOnline) {
                                     errBanner.text = (win.lang === "zh")
-                                        ? "安装 KDE / GNOME 需要先连接网络，或改选极简模式。"
-                                        : "Network required for KDE/GNOME, or select Minimal."
+                                        ? "安装 KDE / GNOME / Denial Mobile 需要先连接网络，或改选极简模式。"
+                                        : "Network required for KDE/GNOME/Denial Mobile, or select Minimal."
                                     errBanner.visible = true
                                     return
                                 }

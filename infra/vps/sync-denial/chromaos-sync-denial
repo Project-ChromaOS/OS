@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Mirror official upstream Denial Fedora 44/45 aarch64 DNF repository atomically."""
+import gzip
+import hashlib
+import pathlib
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+
+UPSTREAM_BASE = "https://packages.denialwm.org/rpm/fedora"
+DEST_BASE = pathlib.Path("/srv/chromaos-repo/public/mirrors/denial/fedora")
+RELEASES = ("44", "45")
+ARCH = "aarch64"
+
+
+def fetch_bytes(url: str) -> bytes:
+    return subprocess.check_output(["curl", "-fsSL", url])
+
+
+def sync_release(rel: str) -> None:
+    rel_url = f"{UPSTREAM_BASE}/{rel}/{ARCH}"
+    dest = DEST_BASE / rel / ARCH
+    repodata_dir = dest / "repodata"
+    stage_repodata = dest / ".repodata.stage"
+    if stage_repodata.exists():
+        shutil.rmtree(stage_repodata)
+    stage_repodata.mkdir(parents=True, exist_ok=True)
+    (dest / "Packages").mkdir(parents=True, exist_ok=True)
+
+    repomd_bytes = fetch_bytes(f"{rel_url}/repodata/repomd.xml")
+    (stage_repodata / "repomd.xml").write_bytes(repomd_bytes)
+    try:
+        (stage_repodata / "repomd.xml.asc").write_bytes(fetch_bytes(f"{rel_url}/repodata/repomd.xml.asc"))
+    except subprocess.CalledProcessError:
+        pass
+
+    ns = {"r": "http://linux.duke.edu/metadata/repo"}
+    root = ET.fromstring(repomd_bytes)
+    primary_raw = None
+    for data in root.findall("r:data", ns):
+        href = data.find("r:location", ns).attrib["href"]
+        expected_sha = data.find("r:checksum", ns).text.strip()
+        ctype = data.find("r:checksum", ns).attrib.get("type", "sha256")
+        fname = pathlib.Path(href).name
+        blob = fetch_bytes(f"{rel_url}/{href}")
+        got_sha = hashlib.new(ctype, blob).hexdigest()
+        if got_sha != expected_sha:
+            raise RuntimeError(f"Checksum mismatch for {rel}/{href}: {got_sha} != {expected_sha}")
+        (stage_repodata / fname).write_bytes(blob)
+        if data.attrib.get("type") == "primary":
+            if fname.endswith(".zst"):
+                primary_raw = subprocess.check_output(["zstd", "-dc"], input=blob)
+            elif fname.endswith(".gz"):
+                primary_raw = gzip.decompress(blob)
+            else:
+                primary_raw = blob
+
+    if primary_raw is not None:
+        pns = {"c": "http://linux.duke.edu/metadata/common"}
+        proot = ET.fromstring(primary_raw)
+        for pkg in proot.findall("c:package", pns):
+            href = pkg.find("c:location", pns).attrib["href"]
+            chk = pkg.find("c:checksum", pns)
+            expected_sha = chk.text.strip()
+            ctype = chk.attrib.get("type", "sha256")
+            pkg_dest = (dest / href).resolve()
+            pkg_dest.relative_to(DEST_BASE.resolve())
+            pkg_dest.parent.mkdir(parents=True, exist_ok=True)
+            if pkg_dest.is_file():
+                existing = hashlib.new(ctype, pkg_dest.read_bytes()).hexdigest()
+                if existing == expected_sha:
+                    print(f"UP-TO-DATE: {pkg_dest}")
+                    continue
+            print(f"DOWNLOAD: {UPSTREAM_BASE}/{rel}/{ARCH}/{href} -> {pkg_dest}")
+            tmp_pkg = pkg_dest.with_suffix(".rpm.part")
+            subprocess.check_call(["curl", "-fsSL", f"{rel_url}/{href}", "-o", str(tmp_pkg)])
+            got_sha = hashlib.new(ctype, tmp_pkg.read_bytes()).hexdigest()
+            if got_sha != expected_sha:
+                tmp_pkg.unlink(missing_ok=True)
+                raise RuntimeError(f"RPM checksum mismatch for {href}")
+            tmp_pkg.replace(pkg_dest)
+
+    old_repodata = dest / ".repodata.old"
+    if old_repodata.exists():
+        shutil.rmtree(old_repodata)
+    if repodata_dir.exists():
+        repodata_dir.rename(old_repodata)
+    stage_repodata.rename(repodata_dir)
+    if old_repodata.exists():
+        shutil.rmtree(old_repodata)
+    print(f"SYNCED: {dest}")
+
+
+def main() -> None:
+    DEST_BASE.mkdir(parents=True, exist_ok=True)
+    key_bytes = fetch_bytes("https://packages.denialwm.org/denial-repo-key.asc")
+    (DEST_BASE.parent / "RPM-GPG-KEY-denial").write_bytes(key_bytes)
+    for rel in RELEASES:
+        sync_release(rel)
+
+
+if __name__ == "__main__":
+    main()

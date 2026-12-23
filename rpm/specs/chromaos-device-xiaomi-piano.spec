@@ -3,7 +3,7 @@
 
 Name:           chromaos-device-xiaomi-piano
 Version:        1.0
-Release:        13%{?dist}
+Release:        16%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
 License:        LicenseRef-MITNC-1.0
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
@@ -48,6 +48,9 @@ Source35:       tuned-piano-balanced.sh
 Source36:       tuned-piano-performance.conf
 Source37:       tuned-piano-performance.sh
 Source38:       chromaos-xiaomi-piano.repo
+Source39:       10-chromaos-piano-denial-outputs.conf
+Source40:       denial-settings-piano.json
+Source41:       denial-mobile.service
 
 AutoReqProv:    no
 Requires:       systemd
@@ -106,6 +109,9 @@ install -Dpm 0644 %{SOURCE19} %{buildroot}%{_prefix}/lib/tmpfiles.d/chromaos-blu
 install -Dpm 0644 %{SOURCE21} %{buildroot}%{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
 install -Dpm 0644 %{SOURCE22} %{buildroot}%{_datadir}/libcamera/ipa/simple/ov32d40.yaml
 install -Dpm 0644 %{SOURCE38} %{buildroot}%{_sysconfdir}/yum.repos.d/chromaos-xiaomi-piano.repo
+install -Dpm 0644 %{SOURCE39} %{buildroot}%{_sysconfdir}/denial/outputs.conf.d/10-chromaos-piano.conf
+install -Dpm 0644 %{SOURCE40} %{buildroot}%{_sysconfdir}/xdg/denial/settings.json
+install -Dpm 0644 %{SOURCE41} %{buildroot}%{_unitdir}/denial-mobile.service
 
 mkdir -p %{buildroot}%{_datadir}/alsa
 tar -xzf %{SOURCE14} -C %{buildroot}%{_datadir}/alsa
@@ -140,6 +146,7 @@ udevadm control --reload-rules >/dev/null 2>&1 || true
 %{_unitdir}/piano-wifi-mac.service
 %{_unitdir}/piano-adsp-sensors.service
 %{_unitdir}/piano-backlight-floor.service
+%{_unitdir}/denial-mobile.service
 %{_prefix}/lib/systemd/system-sleep/chromaos-wifi-sleep
 %{_prefix}/lib/tmpfiles.d/chromaos-bluetooth.conf
 %{_modulesloaddir}/chromaos-piano.conf
@@ -153,3 +160,5 @@ udevadm control --reload-rules >/dev/null 2>&1 || true
 %{_datadir}/libcamera/ipa/simple/s5kjn1.yaml
 %{_datadir}/libcamera/ipa/simple/ov32d40.yaml
 %config(noreplace) %{_sysconfdir}/yum.repos.d/chromaos-xiaomi-piano.repo
+%{_sysconfdir}/denial/outputs.conf.d/10-chromaos-piano.conf
+%config(noreplace) %{_sysconfdir}/xdg/denial/settings.json

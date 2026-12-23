@@ -1,0 +1,9 @@
+[denial]
+name=Denial Wayland Compositor (ChromaOS Mirror) - Fedora $releasever - $basearch
+baseurl=https://repo.code002.xyz/mirrors/denial/fedora/$releasever/$basearch/
+        https://packages.denialwm.org/rpm/fedora/$releasever/$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-denial
+metadata_expire=6h

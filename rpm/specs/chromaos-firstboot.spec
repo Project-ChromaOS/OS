@@ -2,7 +2,7 @@
 
 Name:           chromaos-firstboot
 Version:        1.0
-Release:        6%{?dist}
+Release:        8%{?dist}
 Summary:        ChromaOS touchscreen Wayland out-of-box setup wizard and DE installer
 License:        LicenseRef-MITNC-1.0
 URL:            https://github.com/Project-ChromaOS/OS
@@ -26,7 +26,7 @@ Requires:       systemd
 Touch-friendly Wayland first-boot wizard (Cage + Qt6 QML GPU-accelerated)
 for ChromaOS that configures language, timezone, Wi-Fi, DNF mirror, user
 account, and installs the user's chosen desktop environment (KDE Plasma 6,
-GNOME, or Minimal).
+GNOME, Denial Mobile, or Minimal).
 
 %install
 rm -rf %{buildroot}

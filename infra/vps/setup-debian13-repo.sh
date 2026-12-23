@@ -188,6 +188,13 @@ systemctl daemon-reload
 systemctl enable --now chromaos-traffic-guard.timer
 /usr/local/sbin/chromaos-traffic-guard --status || true
 
+# 6b. Optional upstream Denial Fedora RPM mirror sync (daily)
+install -Dpm 0755 "$SCRIPT_DIR/sync-denial/chromaos-sync-denial" /usr/local/sbin/chromaos-sync-denial
+install -Dpm 0644 "$SCRIPT_DIR/sync-denial/chromaos-sync-denial.service" /etc/systemd/system/chromaos-sync-denial.service
+install -Dpm 0644 "$SCRIPT_DIR/sync-denial/chromaos-sync-denial.timer" /etc/systemd/system/chromaos-sync-denial.timer
+systemctl daemon-reload
+systemctl enable --now chromaos-sync-denial.timer
+
 # 7. Harden SSH & firewall
 cat > /etc/fail2ban/jail.d/sshd-chromaos.conf <<'EOF'
 [sshd]

@@ -1,0 +1,11 @@
+[Unit]
+Description=Sync official Denial Fedora RPM mirror to repo.code002.xyz
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/chromaos-sync-denial
+ExecStartPost=/bin/chown -R chromaos-repo:chromaos-repo /srv/chromaos-repo/public/mirrors/denial
+Nice=10
+IOSchedulingClass=idle

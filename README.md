@@ -11,7 +11,7 @@ Part of [**Project ChromaOS**](https://github.com/Project-ChromaOS) · [**Websit
 ## Highlights
 
 - **Pure Open-Source Fedora 45 Base**: Bootstrapped directly from official Fedora 45 `aarch64` repositories with `dnf5` and standard `.rpm` packages (`dnf upgrade` ready).
-- **Selectable Desktop Environments**: Supports **KDE Plasma 6 Wayland** (`DESKTOP=kde`, default) and **GNOME Wayland** (`DESKTOP=gnome`), plus optional `PROFILE=gaming` (`vulkan-tools`, `mangohud`, `gamemode`, `gamescope`, `waydroid`, `fex-emu`).
+- **Selectable Desktop Environments**: Supports **KDE Plasma 6 Wayland** (`DESKTOP=kde`, default), **GNOME Wayland** (`DESKTOP=gnome`), and **Denial Mobile** (`DESKTOP=denial-mobile`, Rust + Flutter touch shell), plus optional `PROFILE=gaming` (`vulkan-tools`, `mangohud`, `gamemode`, `gamescope`, `waydroid`, `fex-emu`).
 - **Hardware Packaged as Standard RPMs**:
   - `chromaos-release` — OS branding (`/usr/lib/chromaos-release`), systemd presets, DNF integration
   - `kernel-chromaos` — `vmlinuz`, device tree `.dtb`, and modules
@@ -39,7 +39,7 @@ Required companion repos alongside `OS/` (or managed via workspace): `device-xia
 # 2. Build local ChromaOS RPMs + createrepo_c DNF repo
 ./build.sh BOARD=xiaomi-piano TASK=rpm
 
-# 3. Bootstrap Fedora 45 aarch64 rootfs with KDE Plasma 6 (or DESKTOP=gnome)
+# 3. Bootstrap Fedora 45 aarch64 rootfs with KDE Plasma 6 (or DESKTOP=gnome / DESKTOP=denial-mobile)
 sudo ./build.sh BOARD=xiaomi-piano DESKTOP=kde TASK=rootfs
 
 # 4. Pack flashable Visor dual-boot release (or MODE=raw for GPT disk image)

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily sync of official Denial Fedora RPM mirror
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -47,6 +47,14 @@ class TestFedoraBuilder(unittest.TestCase):
         self.assertIn("gnome-shell", gnome["packages"])
         self.assertIn("gdm", gnome["systemd_enable"])
 
+        denial_mob = common.load_edition("denial-mobile")
+        self.assertEqual(denial_mob["default_target"], "graphical.target")
+        self.assertIn("denial", denial_mob["packages"])
+        self.assertIn("denial-flutter-engine", denial_mob["packages"])
+        self.assertIn("fcitx5-rime", denial_mob["packages"])
+        self.assertNotIn("greetd", denial_mob["packages"])
+        self.assertEqual(validate_board.validate("xiaomi-piano", "denial-mobile", None, strict_files=False), [])
+
         oobe = common.load_edition("oobe")
         self.assertEqual(oobe["default_target"], "multi-user.target")
         self.assertIn("cage", oobe["packages"])
@@ -79,12 +87,20 @@ class TestFedoraBuilder(unittest.TestCase):
             "tuned-piano-balanced.sh",
             "tuned-piano-performance.conf",
             "tuned-piano-performance.sh",
+            "10-chromaos-piano-denial-outputs.conf",
+            "denial-settings-piano.json",
+            "denial-mobile.service",
         ):
             p = piano / name
             self.assertTrue(p.is_file(), f"Missing piano source: {p}")
             self.assertNotIn(b"\r\n", p.read_bytes(), f"CRLF line ending in {p}")
         sensors_rule = (piano / "81-chromaos-piano-sensors.rules").read_text(encoding="utf-8")
         self.assertIn('ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"', sensors_rule)
+        piano_rule_bytes = (piano / "60-chromaos-piano.rules").read_bytes()
+        self.assertNotIn(b"\r\n", piano_rule_bytes)
+        self.assertIn(b'SUBSYSTEM=="backlight"', piano_rule_bytes)
+        self.assertIn(b'SUBSYSTEM=="devfreq", DRIVERS=="adreno"', piano_rule_bytes)
+        self.assertIn(b'ATTR{type}=="Battery", TEST=="charge_behaviour"', piano_rule_bytes)
         isp_patch = REPO_ROOT / "rpm" / "sources" / "iio-sensor-proxy" / "0001-chromaos-ssc-fixes.patch"
         self.assertTrue(isp_patch.is_file(), f"Missing iio-sensor-proxy patch: {isp_patch}")
         self.assertNotIn(b"\r\n", isp_patch.read_bytes(), f"CRLF line ending in {isp_patch}")
@@ -101,6 +117,61 @@ class TestFedoraBuilder(unittest.TestCase):
         raw_txt = pack_image.render_bls_entry(board, "gnome", "raw")
         self.assertIn("ChromaOS 45 GNOME", raw_txt)
         self.assertIn("chroma.rootdev=PARTLABEL=chromaos-root", raw_txt)
+
+        denial_txt = pack_image.render_bls_entry(board, "denial-mobile", "loopback")
+        self.assertIn("ChromaOS 45 DENIAL-MOBILE", denial_txt)
+
+    def test_denial_mobile_repo_and_session_config(self) -> None:
+        rel_dir = REPO_ROOT / "rpm" / "sources" / "chromaos-release"
+        denial_repo = (rel_dir / "denial.repo").read_text(encoding="utf-8")
+        self.assertNotIn(b"\r\n", (rel_dir / "denial.repo").read_bytes())
+        self.assertNotIn(b"\r\n", (rel_dir / "RPM-GPG-KEY-denial").read_bytes())
+        self.assertIn("https://repo.code002.xyz/mirrors/denial/fedora/$releasever/$basearch/", denial_repo)
+        self.assertIn("https://packages.denialwm.org/rpm/fedora/$releasever/$basearch/", denial_repo)
+        self.assertIn("gpgcheck=1", denial_repo)
+        self.assertIn("repo_gpgcheck=0", denial_repo)
+        self.assertIn("RPM-GPG-KEY-denial", denial_repo)
+        preset = (rel_dir / "80-chromaos.preset").read_text(encoding="utf-8")
+        self.assertNotIn("greetd.service", preset)
+
+        piano_dir = REPO_ROOT / "rpm" / "sources" / "device-xiaomi-piano"
+        outputs_conf = (piano_dir / "10-chromaos-piano-denial-outputs.conf").read_text(encoding="utf-8")
+        self.assertIn("scale=DSI-1,2", outputs_conf)
+        settings_json = (piano_dir / "denial-settings-piano.json").read_text(encoding="utf-8")
+        self.assertIn('"idleDpmsEnabled": false', settings_json)
+        self.assertIn('"idleSuspendEnabled": false', settings_json)
+        self.assertIn('"scale": 1.25', settings_json)
+        unit_txt = (piano_dir / "denial-mobile.service").read_text(encoding="utf-8")
+        self.assertIn("PAMName=login", unit_txt)
+        self.assertIn("XDG_SESSION_TYPE=wayland", unit_txt)
+        self.assertIn("XDG_SESSION_CLASS=user", unit_txt)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            sconf = root / "etc" / "denial" / "session.conf"
+            sconf.parent.mkdir(parents=True)
+            sconf.write_text("# upstream comment\n# DENIAL_SHELL_PROFILE=mobile\n", encoding="utf-8")
+            common.configure_denial_mobile_session(root, "chroma", autologin=True)
+            stxt = sconf.read_text(encoding="utf-8")
+            self.assertIn("# upstream comment", stxt)
+            self.assertIn("DENIAL_SHELL_PROFILE=mobile", stxt)
+            self.assertIn("TERMINAL=kitty", stxt)
+            self.assertIn("XMODIFIERS=@im=fcitx", stxt)
+            dropin = (root / "etc" / "systemd" / "system" / "denial-mobile.service.d" / "user.conf").read_text(encoding="utf-8")
+            self.assertIn("User=chroma", dropin)
+            self.assertIn("ExecStart=/usr/bin/denial-session\n", dropin)
+            self.assertTrue((root / "etc" / "systemd" / "system" / "display-manager.service").is_symlink())
+            self.assertTrue((root / "etc" / "systemd" / "system" / "graphical.target.wants" / "denial-mobile.service").is_symlink())
+
+            common.configure_denial_mobile_session(root, "alice", autologin=False)
+            dropin_locked = (root / "etc" / "systemd" / "system" / "denial-mobile.service.d" / "user.conf").read_text(encoding="utf-8")
+            self.assertIn("User=alice", dropin_locked)
+            self.assertIn("ExecStart=/usr/bin/denial-session --start-locked\n", dropin_locked)
+
+            common.configure_fcitx5_user(root / "cfg", root / "data")
+            self.assertIn("XMODIFIERS=@im=fcitx", (root / "cfg" / "environment.d" / "60-chromaos-im.conf").read_text(encoding="utf-8"))
+            self.assertIn("Name=rime", (root / "cfg" / "fcitx5" / "profile").read_text(encoding="utf-8"))
+            self.assertIn("schema: pinyin_simp", (root / "data" / "fcitx5" / "rime" / "default.custom.yaml").read_text(encoding="utf-8"))
 
     def test_rpm_specs_present(self) -> None:
         specs = {p.name for p in (REPO_ROOT / "rpm" / "specs").glob("*.spec")}
@@ -165,6 +236,9 @@ class TestFedoraBuilder(unittest.TestCase):
             "traffic-guard/chromaos-traffic-guard.default",
             "traffic-guard/chromaos-traffic-guard.service",
             "traffic-guard/chromaos-traffic-guard.timer",
+            "sync-denial/chromaos-sync-denial",
+            "sync-denial/chromaos-sync-denial.service",
+            "sync-denial/chromaos-sync-denial.timer",
         )
         for rel in required:
             p = vps_root / rel

@@ -15,6 +15,8 @@ from common import (
     QEMU_AARCH64,
     chroot_exec,
     chroot_mounts,
+    configure_denial_mobile_session,
+    configure_fcitx5_user,
     configure_fedora_mirror_repos,
     download_container_base,
     ensure_binfmt_aarch64,
@@ -113,6 +115,11 @@ def bootstrap_rootfs(
         shutil.copy2(QEMU_AARCH64, qemu_in_target)
 
     try:
+        denial_repo_src = REPO_ROOT / "rpm" / "sources" / "chromaos-release" / "denial.repo"
+        denial_key_src = REPO_ROOT / "rpm" / "sources" / "chromaos-release" / "RPM-GPG-KEY-denial"
+        denial_cache_dir = work_dir / "denial-local"
+        has_denial_cache = (denial_cache_dir / "repodata" / "repomd.xml").is_file()
+        host_denial_files: list[pathlib.Path] = []
         if use_host_dnf:
             write_local_repo_file(host_dnf_root, "/chromaos-repo")
             binds = [
@@ -122,6 +129,27 @@ def bootstrap_rootfs(
                 (pathlib.Path("/sys"), "/target-rootfs/sys"),
                 (pathlib.Path("/dev"), "/target-rootfs/dev"),
             ]
+            if has_denial_cache:
+                binds.append((denial_cache_dir.resolve(), "/denial-local"))
+                local_denial_repo = host_dnf_root / "etc" / "yum.repos.d" / "denial-build-local.repo"
+                local_denial_repo.write_text(
+                    "[denial-local]\n"
+                    "name=Denial Cached Build Repo\n"
+                    "baseurl=file:///denial-local\n"
+                    "enabled=1\n"
+                    "gpgcheck=0\n"
+                    "priority=5\n",
+                    encoding="utf-8",
+                )
+                host_denial_files.append(local_denial_repo)
+            elif denial_repo_src.is_file() and denial_key_src.is_file():
+                dst_repo = host_dnf_root / "etc" / "yum.repos.d" / "denial.repo"
+                dst_key = host_dnf_root / "etc" / "pki" / "rpm-gpg" / "RPM-GPG-KEY-denial"
+                dst_repo.parent.mkdir(parents=True, exist_ok=True)
+                dst_key.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(denial_repo_src, dst_repo)
+                shutil.copy2(denial_key_src, dst_key)
+                host_denial_files.extend([dst_repo, dst_key])
             with chroot_mounts(host_dnf_root, extra_binds=binds, with_qemu=False):
                 base_dnf = [
                     "dnf5",
@@ -148,6 +176,8 @@ def bootstrap_rootfs(
                     )
                 chroot_exec(host_dnf_root, [*base_dnf, "clean", "all"])
             (host_dnf_root / "etc" / "yum.repos.d" / "chromaos-build-local.repo").unlink(missing_ok=True)
+            for p in host_denial_files:
+                p.unlink(missing_ok=True)
 
         with chroot_mounts(rootfs, extra_binds=[(repo_dir.resolve(), "/chromaos-repo")]):
             if not use_host_dnf:
@@ -169,8 +199,10 @@ def bootstrap_rootfs(
                     )
 
             # System configuration inside chroot
-            if (rootfs / "etc" / "pki" / "rpm-gpg" / "RPM-GPG-KEY-chromaos").is_file():
-                chroot_exec(rootfs, ["rpm", "--import", "/etc/pki/rpm-gpg/RPM-GPG-KEY-chromaos"], check=False)
+            for key_name in ("RPM-GPG-KEY-chromaos", "RPM-GPG-KEY-denial"):
+                key_path = rootfs / "etc" / "pki" / "rpm-gpg" / key_name
+                if key_path.is_file():
+                    chroot_exec(rootfs, ["rpm", "--import", f"/etc/pki/rpm-gpg/{key_name}"], check=False)
             (rootfs / "etc" / "hostname").write_text(f"{hostname}\n", encoding="utf-8")
             (rootfs / "mnt" / "chroma_host").mkdir(parents=True, exist_ok=True)
             (rootfs / "etc" / "fstab").write_text(
@@ -265,6 +297,14 @@ def bootstrap_rootfs(
                     f"[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin={username}\n",
                     encoding="utf-8",
                 )
+            elif desktop == "denial-mobile":
+                for home_root in (rootfs / "etc" / "skel", rootfs / "home" / username):
+                    configure_fcitx5_user(home_root / ".config", home_root / ".local" / "share")
+                chroot_exec(
+                    rootfs,
+                    ["chown", "-R", f"{username}:{username}", f"/home/{username}/.config", f"/home/{username}/.local"],
+                )
+                configure_denial_mobile_session(rootfs, username, autologin=True)
 
             if not use_host_dnf:
                 chroot_exec(rootfs, ["dnf5", "clean", "all"])

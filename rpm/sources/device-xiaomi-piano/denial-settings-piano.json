@@ -1,0 +1,29 @@
+{
+  "appearance": {
+    "colorSchemePreference": "preferDark",
+    "customAccentColor": 4291869951,
+    "glass": {
+      "appPanelOpacity": 0.4,
+      "blurSigma": 15.9,
+      "opacity": 0.2,
+      "windowOpacity": 0.5
+    },
+    "interfaceCornerRadiusScale": 1.2,
+    "transparencyMode": "glass",
+    "windowCornerRadiusScale": 0.7
+  },
+  "apps": {
+    "scale": 1.25
+  },
+  "osk": {
+    "resizeApps": true,
+    "split": true
+  },
+  "power": {
+    "idleDpmsEnabled": false,
+    "idleLockEnabled": false,
+    "idleSuspendEnabled": false,
+    "powerButtonAction": "dpms",
+    "powerButtonLongPressAction": "powerMenu"
+  }
+}
