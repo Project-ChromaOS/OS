@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        22.chromaos%{?dist}
+Release:        23.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,10 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-23.chromaos
+- Add built-in VK_CHROMA_prism extension (TSR, 2x/4x MFG, async prismd NPU hook)
+- Support PRSN v2-v5 FP16 neural GI residual weights with 5-tap depth+RGB bilateral
+- Default model lookup includes /usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin
 * Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-22.chromaos
 - Add fast 1-workgroup shared-memory in-place TLAS AABB refit (tlas_refit.comp)
   for TLAS MODE_UPDATE (<= 512 instances, src==dst), preserving PLOC tree topology
