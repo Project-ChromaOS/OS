@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        18.chromaos%{?dist}
+Release:        19.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,20 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-19.chromaos
+- Implement shaderSharedInt64Atomics via LDS striped spinlock lowering
+  (deadlock-free SIMT cmpxchg loop covering all 10 64-bit shared atomic ops)
+- Implement sparseResidencyImage3D across FDL/TU (cpp=1/2/4/8/16 block shapes,
+  3D mip tails, Z-slice sparse binds); keep sparseResidencyStandard3DBlockShape
+  honestly false due to Adreno TILE6_3 4 KiB macrotile geometry
+- Implement fullyCoveredFragmentShaderInputVariable (SPV_EXT_fragment_fully_covered)
+  using entry-block hoisted noperspective barycentric fine derivatives
+- Enable VK_EXT_fragment_shader_interlock (pixel/sample ordered & unordered) via
+  FLUSH_PER_OVERLAP_AND_OVERWRITE (sysmem), FLUSH_PER_OVERLAP (GMEM), and forced
+  LRZ disable (270 device extensions without MSM_PARAM_USERPTR; 271 with it)
+- Report ChromaVK Vulkan driverVersion as 27.0.1 (VK_MAKE_VERSION(27, 0, 1))
+  instead of Mesa -devel fallback 26.99.99
+
 * Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-18.chromaos
 - Fix VK_KHR_ray_tracing_pipeline and SER rt_ho_execute_shader ignoring
   SpvRayFlagsSkipClosestHitShaderKHRMask, which caused shadow-ray infinite

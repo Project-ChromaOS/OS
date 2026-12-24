@@ -3026,6 +3026,70 @@ index 9d72bb8..9d6efac 100644
     FMT(B10G10R10A2_UNORM, 10_10_10_2_UNORM, 10_10_10_2_UNORM, 10_10_10_2_UNORM_DEST, WXYZ),
     FMT(B10G10R10X2_UNORM, NONE,             10_10_10_2_UNORM, 10_10_10_2_UNORM_DEST, WXYZ),
     V__(R10G10B10A2_SNORM,   10_10_10_2_SNORM,   WZYX),
+diff --git a/src/freedreno/fdl/fd6_layout.c b/src/freedreno/fdl/fd6_layout.c
+index 19c38a2..fdbd1b8 100644
+--- a/src/freedreno/fdl/fd6_layout.c
++++ b/src/freedreno/fdl/fd6_layout.c
+@@ -101,7 +101,7 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
+ {
+    uint32_t offset = 0, heightalign;
+    uint32_t ubwc_blockwidth, ubwc_blockheight;
+-   uint32_t sparse_blockwidth, sparse_blockheight;
++   uint32_t sparse_blockwidth = 0, sparse_blockheight = 0, sparse_blockdepth = 1;
+ 
+    memset(layout, 0, sizeof(*layout));
+ 
+@@ -133,9 +133,16 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
+    } else {
+       fdl6_get_ubwc_blockwidth(layout, &ubwc_blockwidth, &ubwc_blockheight);
+ 
+-      fdl_get_sparse_block_size(params->format, params->nr_samples,
+-                                &sparse_blockwidth, &sparse_blockheight);
+-      assert(sparse_blocksize == sparse_blockwidth * sparse_blockheight * layout->cpp);
++      if (params->is_3d) {
++         fdl_get_sparse_3d_block_size(params->format, &sparse_blockwidth,
++                                      &sparse_blockheight, &sparse_blockdepth);
++         assert(sparse_blocksize ==
++                sparse_blockwidth * sparse_blockheight * sparse_blockdepth * layout->cpp);
++      } else {
++         fdl_get_sparse_block_size(params->format, params->nr_samples,
++                                   &sparse_blockwidth, &sparse_blockheight);
++         assert(sparse_blocksize == sparse_blockwidth * sparse_blockheight * layout->cpp);
++      }
+ 
+       /* For simplicity support UBWC only for 3D images without mipmaps,
+        * most d3d11 games don't use mipmaps for 3D images.
+@@ -264,7 +271,8 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
+ 
+       /* Follow the Vulkan requirements for when the miptail begins. */
+       if (params->sparse &&
+-          (nblocksx < sparse_blockwidth || nblocksy < sparse_blockheight) &&
++          (nblocksx < sparse_blockwidth || nblocksy < sparse_blockheight ||
++           (params->is_3d && depth < sparse_blockdepth)) &&
+           !in_sparse_miptail) {
+          in_sparse_miptail = true;
+          layout->mip_tail_first_lod = level;
+@@ -375,6 +383,20 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
+       }
+ 
+       layout->size = layout->layer_size * params->array_size;
++   } else if (params->is_3d && !explicit_layout && params->sparse) {
++      if (!in_sparse_miptail) {
++         layout->mip_tail_first_lod = layout->mip_levels;
++         assert(layout->size % 4096 == 0);
++      }
++
++      uint32_t mip_tail_size = fdl_sparse_miptail_size(layout);
++      if (mip_tail_size == 0) {
++         mip_tail_size = layout->slices[params->mip_levels - 1].size0 *
++                         u_minify(params->depth0, params->mip_levels - 1);
++      }
++
++      assert(mip_tail_size % 4096 == 0);
++      layout->size += align(mip_tail_size, sparse_blocksize) - mip_tail_size;
+    }
+ 
+    /* Place the UBWC slices before the uncompressed slices, because the
 diff --git a/src/freedreno/fdl/fd6_view.cc b/src/freedreno/fdl/fd6_view.cc
 index 4e5fa9f..52f277d 100644
 --- a/src/freedreno/fdl/fd6_view.cc
@@ -3104,11 +3168,114 @@ index 4e5fa9f..52f277d 100644
     }
  
     enum a6xx_format color_format =
+diff --git a/src/freedreno/fdl/freedreno_layout.c b/src/freedreno/fdl/freedreno_layout.c
+index 494af13..88515c5 100644
+--- a/src/freedreno/fdl/freedreno_layout.c
++++ b/src/freedreno/fdl/freedreno_layout.c
+@@ -179,3 +179,51 @@ fdl_get_sparse_block_size(enum pipe_format format, uint32_t nr_samples,
+    }
+ }
+ 
++void
++fdl_get_sparse_3d_block_size(enum pipe_format format,
++                             uint32_t *blockwidth, uint32_t *blockheight,
++                             uint32_t *blockdepth)
++{
++   /* Match Adreno TILE6_3 4 KiB macrotile footprint stacked 16 slices deep
++    * (65,536 bytes per sparse block). For 64-bit (cpp=8) and 128-bit (cpp=16)
++    * formats this matches the Vulkan standard 3D block shapes (32x16x16 and
++    * 16x16x16); smaller cpps require wider 4 KiB macrotiles.
++    */
++   uint32_t cpp = util_format_get_blocksize(format);
++   bool r8g8 = (format == PIPE_FORMAT_R8G8_UNORM ||
++                format == PIPE_FORMAT_R8G8_SNORM ||
++                format == PIPE_FORMAT_R8G8_UINT ||
++                format == PIPE_FORMAT_R8G8_SINT ||
++                format == PIPE_FORMAT_R8G8_SRGB);
++   switch (cpp) {
++   case 1:
++      *blockwidth = 128;
++      *blockheight = 32;
++      break;
++   case 2:
++      if (r8g8) {
++         *blockwidth = 64;
++         *blockheight = 32;
++      } else {
++         *blockwidth = 128;
++         *blockheight = 16;
++      }
++      break;
++   case 4:
++      *blockwidth = 64;
++      *blockheight = 16;
++      break;
++   case 8:
++      *blockwidth = 32;
++      *blockheight = 16;
++      break;
++   case 16:
++      *blockwidth = 16;
++      *blockheight = 16;
++      break;
++   default:
++      UNREACHABLE("invalid 3D sparse block size");
++   }
++   *blockdepth = 16;
++}
++
 diff --git a/src/freedreno/fdl/freedreno_layout.h b/src/freedreno/fdl/freedreno_layout.h
-index 7cf7ea4..a4e9bec 100644
+index 7cf7ea4..0e34931 100644
 --- a/src/freedreno/fdl/freedreno_layout.h
 +++ b/src/freedreno/fdl/freedreno_layout.h
-@@ -376,6 +376,8 @@ struct fdl_view_args {
+@@ -276,25 +276,25 @@ fdl_level_linear(const struct fdl_layout *layout, int level)
+ static inline uint32_t
+ fdl_sparse_miptail_offset(const struct fdl_layout *layout)
+ {
+-   assert(layout->layer_first);
+-
+-   if (layout->mip_tail_first_lod == layout->mip_levels)
+-      return layout->layer_size + layout->slices[0].offset;
+-   else
++   if (layout->mip_tail_first_lod == layout->mip_levels) {
++      return layout->layer_first
++                ? (layout->layer_size + layout->slices[0].offset)
++                : layout->size;
++   } else {
+       return layout->slices[layout->mip_tail_first_lod].offset;
++   }
+ }
+ 
+ static inline uint32_t
+ fdl_sparse_miptail_size(const struct fdl_layout *layout)
+ {
+-   assert(layout->layer_first);
+-
+    if (layout->mip_tail_first_lod == layout->mip_levels)
+       return 0;
+-   else
+-      return layout->layer_size -
+-         (layout->slices[layout->mip_tail_first_lod].offset -
+-         layout->slices[0].offset);
++
++   uint64_t total = layout->layer_first ? layout->layer_size : layout->size;
++   return total -
++      (layout->slices[layout->mip_tail_first_lod].offset -
++       layout->slices[0].offset);
+ }
+ 
+ static inline uint32_t
+@@ -337,6 +337,9 @@ void fdl_dump_layout(struct fdl_layout *layout);
+ 
+ void fdl_get_sparse_block_size(enum pipe_format format, uint32_t nr_samples,
+                                uint32_t *blockwidth, uint32_t *blockheight);
++void fdl_get_sparse_3d_block_size(enum pipe_format format,
++                                  uint32_t *blockwidth, uint32_t *blockheight,
++                                  uint32_t *blockdepth);
+ 
+ void fdl6_get_ubwc_blockwidth(const struct fdl_layout *layout,
+                               uint32_t *blockwidth, uint32_t *blockheight);
+@@ -376,6 +379,8 @@ struct fdl_view_args {
     uint32_t level_count;
     uint32_t base_array_layer;
     uint32_t layer_count;
@@ -10684,7 +10851,7 @@ index c1d8794..02fbe8b 100644
   * large numbers of descriptors (at least 2^16). This limit is based on
   * CP_LOAD_STATE6, which has a 28-bit field for the DWORD offset, so that
 diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
-index d735338..2497d0d 100644
+index d735338..b861240 100644
 --- a/src/freedreno/vulkan/tu_device.cc
 +++ b/src/freedreno/vulkan/tu_device.cc
 @@ -1,7 +1,8 @@
@@ -10869,7 +11036,7 @@ index d735338..2497d0d 100644
  #ifdef VK_USE_PLATFORM_DISPLAY_KHR
        .EXT_display_control = true,
  #endif
-@@ -347,9 +395,16 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -347,10 +395,18 @@ get_device_extensions(const struct tu_physical_device *device,
        .EXT_extended_dynamic_state = true,
        .EXT_extended_dynamic_state2 = true,
        .EXT_extended_dynamic_state3 = true,
@@ -10884,9 +11051,11 @@ index d735338..2497d0d 100644
        .EXT_fragment_density_map = true,
 +      .EXT_fragment_density_map2 = true,
        .EXT_fragment_density_map_offset = true,
++      .EXT_fragment_shader_interlock = device->info->chip >= 7,
        .EXT_global_priority = true,
        .EXT_global_priority_query = true,
-@@ -364,6 +419,8 @@ get_device_extensions(const struct tu_physical_device *device,
+       .EXT_graphics_pipeline_library = true,
+@@ -364,6 +420,8 @@ get_device_extensions(const struct tu_physical_device *device,
  #endif
        .EXT_image_drm_format_modifier = true,
        .EXT_image_robustness = true,
@@ -10895,7 +11064,7 @@ index d735338..2497d0d 100644
        .EXT_image_view_min_lod = true,
        .EXT_index_type_uint8 = true,
        .EXT_inline_uniform_block = true,
-@@ -373,15 +430,22 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -373,15 +431,22 @@ get_device_extensions(const struct tu_physical_device *device,
        .EXT_load_store_op_none = true,
        .EXT_map_memory_placed = true,
        .EXT_memory_budget = true,
@@ -10918,7 +11087,7 @@ index d735338..2497d0d 100644
  #ifdef TU_USE_WSI_PLATFORM
        .EXT_present_timing = has_calibrated_timestamps,
  #endif
-@@ -392,23 +456,32 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -392,23 +457,32 @@ get_device_extensions(const struct tu_physical_device *device,
        .EXT_provoking_vertex = true,
        .EXT_queue_family_foreign = true,
        .EXT_rasterization_order_attachment_access = true,
@@ -10951,7 +11120,7 @@ index d735338..2497d0d 100644
  #ifdef TU_USE_WSI_PLATFORM
        .EXT_swapchain_maintenance1 = true,
  #endif
-@@ -416,15 +489,29 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -416,15 +490,29 @@ get_device_extensions(const struct tu_physical_device *device,
        .EXT_texture_compression_astc_hdr = device->info->props.has_astc_hdr,
        .EXT_tooling_info = true,
        .EXT_transform_feedback = true,
@@ -10982,7 +11151,7 @@ index d735338..2497d0d 100644
        .GOOGLE_decorate_string = true,
  #ifdef TU_USE_WSI_PLATFORM
        .GOOGLE_display_timing = wsi_instance_supports_google_display_timing(&device->instance->vk, &device->instance->drirc.options),
-@@ -432,18 +519,28 @@ get_device_extensions(const struct tu_physical_device *device,
+@@ -432,18 +520,28 @@ get_device_extensions(const struct tu_physical_device *device,
        .GOOGLE_hlsl_functionality1 = true,
        .GOOGLE_user_type = true,
        .IMG_filter_cubic = device->info->props.has_tex_filter_cubic,
@@ -11011,7 +11180,7 @@ index d735338..2497d0d 100644
     } };
  }
  
-@@ -494,7 +591,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -494,13 +592,14 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->shaderStorageImageArrayDynamicIndexing = true;
     features->shaderClipDistance = true;
     features->shaderCullDistance = true;
@@ -11020,7 +11189,14 @@ index d735338..2497d0d 100644
     features->shaderInt64 = true;
     features->shaderInt16 = true;
     features->sparseBinding = pdevice->has_sparse;
-@@ -514,7 +611,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->sparseResidencyBuffer = pdevice->has_sparse_prr;
+    features->sparseResidencyImage2D = pdevice->has_sparse_prr &&
+       pdevice->info->props.ubwc_all_formats_compatible;
++   features->sparseResidencyImage3D = features->sparseResidencyImage2D;
+    features->sparseResidency2Samples = features->sparseResidencyImage2D;
+    features->sparseResidency4Samples = features->sparseResidencyImage2D;
+    features->sparseResidency8Samples = features->sparseResidencyImage2D;
+@@ -514,7 +613,7 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->storageBuffer16BitAccess            = pdevice->info->props.storage_16bit;
     features->uniformAndStorageBuffer16BitAccess  = pdevice->info->props.storage_16bit;
     features->storagePushConstant16               = true;
@@ -11029,17 +11205,31 @@ index d735338..2497d0d 100644
     features->multiview                           = true;
     /* Multiview + GS seems to hang on a6xx. We also don't yet support the
      * required emulation of multiview masks with geometry shaders on early
-@@ -614,6 +711,9 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -537,7 +636,7 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->storagePushConstant8                = true;
+    features->shaderBufferInt64Atomics =
+       pdevice->info->props.has_64b_ssbo_atomics;
+-   features->shaderSharedInt64Atomics            = false;
++   features->shaderSharedInt64Atomics            = true;
+    features->shaderFloat16                       = true;
+    features->shaderInt8                          = true;
+ 
+@@ -614,6 +713,14 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_KHR_dynamic_rendering_local_read */
     features->dynamicRenderingLocalRead = true;
  
 +   /* VK_KHR_fragment_shader_barycentric */
 +   features->fragmentShaderBarycentric = pdevice->info->chip >= 8;
 +
++   /* VK_EXT_fragment_shader_interlock */
++   features->fragmentShaderSampleInterlock = pdevice->info->chip >= 7;
++   features->fragmentShaderPixelInterlock = pdevice->info->chip >= 7;
++   features->fragmentShaderShadingRateInterlock = false;
++
     /* VK_KHR_fragment_shading_rate */
     features->pipelineFragmentShadingRate = pdevice->info->props.has_attachment_shading_rate;
     features->primitiveFragmentShadingRate = pdevice->info->props.has_primitive_shading_rate;
-@@ -648,6 +748,25 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -648,6 +755,25 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_KHR_maintenance9 */
     features->maintenance9 = true;
  
@@ -11065,7 +11255,7 @@ index d735338..2497d0d 100644
     /* VK_KHR_performance_query */
     features->performanceCounterQueryPools = true;
     features->performanceCounterMultipleQueryPools = false;
-@@ -702,6 +821,9 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -702,6 +828,9 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_EXT_attachment_feedback_loop_layout */
     features->attachmentFeedbackLoopLayout = true;
  
@@ -11075,7 +11265,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_border_color_swizzle */
     features->borderColorSwizzle = true;
     features->borderColorSwizzleFromImage = true;
-@@ -735,12 +857,22 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -735,12 +864,22 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->descriptorBufferImageLayoutIgnored = true;
     features->descriptorBufferPushDescriptors = true;
  
@@ -11098,7 +11288,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_extended_dynamic_state */
     features->extendedDynamicState = true;
  
-@@ -829,6 +961,15 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -829,6 +968,15 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->memoryMapRangePlaced = false;
     features->memoryUnmapReserve = true;
  
@@ -11114,7 +11304,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_multi_draw */
     features->multiDraw = true;
  
-@@ -869,8 +1010,29 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -869,8 +1017,29 @@ tu_get_features(struct tu_physical_device *pdevice,
     /* VK_KHR_ray_query */
     features->rayQuery = true;
  
@@ -11144,7 +11334,7 @@ index d735338..2497d0d 100644
  
     /* VK_KHR_robustness2 */
     features->robustBufferAccess2 = true;
-@@ -879,18 +1041,32 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -879,18 +1048,32 @@ tu_get_features(struct tu_physical_device *pdevice,
  
     /* VK_EXT_shader_atomic_float */
     features->shaderBufferFloat32Atomics = true;
@@ -11180,7 +11370,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_shader_module_identifier */
     features->shaderModuleIdentifier = true;
  
-@@ -918,6 +1094,43 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -918,6 +1101,43 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->transformFeedback = true;
     features->geometryStreams = pdevice->info->props.num_xfb_streams > 1;
  
@@ -11224,7 +11414,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_vertex_input_dynamic_state */
     features->vertexInputDynamicState = true;
  
-@@ -928,6 +1141,9 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -928,6 +1148,9 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->shaderSubgroupRotate = true;
     features->shaderSubgroupRotateClustered = true;
  
@@ -11234,7 +11424,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_fragment_density_map_offset */
     features->fragmentDensityMapOffset = true;
  
-@@ -968,8 +1184,92 @@ tu_get_features(struct tu_physical_device *pdevice,
+@@ -968,8 +1191,92 @@ tu_get_features(struct tu_physical_device *pdevice,
     features->presentAtAbsoluteTime = true;
  #endif
  
@@ -11327,7 +11517,7 @@ index d735338..2497d0d 100644
  }
  
  static void
-@@ -992,7 +1292,8 @@ tu_get_physical_device_properties_1_1(struct tu_physical_device *pdevice,
+@@ -992,7 +1299,8 @@ tu_get_physical_device_properties_1_1(struct tu_physical_device *pdevice,
                                      VK_SUBGROUP_FEATURE_ROTATE_BIT_KHR |
                                      VK_SUBGROUP_FEATURE_ROTATE_CLUSTERED_BIT_KHR |
                                      VK_SUBGROUP_FEATURE_CLUSTERED_BIT |
@@ -11337,7 +11527,7 @@ index d735338..2497d0d 100644
     if (pdevice->info->props.has_getfiberid) {
        p->subgroupSupportedStages |= VK_SHADER_STAGE_ALL_GRAPHICS;
        p->subgroupSupportedOperations |= VK_SUBGROUP_FEATURE_QUAD_BIT;
-@@ -1026,10 +1327,11 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
+@@ -1026,10 +1334,11 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
     p->driverID = VK_DRIVER_ID_MESA_TURNIP;
     memset(p->driverName, 0, sizeof(p->driverName));
     snprintf(p->driverName, VK_MAX_DRIVER_NAME_SIZE,
@@ -11351,7 +11541,7 @@ index d735338..2497d0d 100644
     p->conformanceVersion = (VkConformanceVersion) {
        .major = 1,
        .minor = 4,
-@@ -1103,8 +1405,8 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
+@@ -1103,8 +1412,8 @@ tu_get_physical_device_properties_1_2(struct tu_physical_device *pdevice,
     p->supportedStencilResolveModes  =
        VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
        VK_RESOLVE_MODE_CUSTOM_BIT_EXT;
@@ -11362,7 +11552,16 @@ index d735338..2497d0d 100644
  
     p->filterMinmaxSingleComponentFormats  = true;
     p->filterMinmaxImageComponentMapping   = true;
-@@ -1359,7 +1661,10 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1332,7 +1641,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
+    props->apiVersion =
+       ((pdevice->info->chip >= 7) ? TU_API_VERSION :
+          VK_MAKE_VERSION(1, 3, VK_HEADER_VERSION));
+-   props->driverVersion = vk_get_driver_version();
++   props->driverVersion = VK_MAKE_VERSION(27, 0, 1);
+    props->vendorID = pdevice->instance->drirc.debug.force_vk_vendor != 0 ?
+                      pdevice->instance->drirc.debug.force_vk_vendor : 0x5143;
+    props->deviceID = pdevice->dev_id.chip_id;
+@@ -1359,7 +1668,10 @@ tu_get_properties(struct tu_physical_device *pdevice,
     tu_get_physical_device_properties_1_3(pdevice, props);
  
     /* VK_KHR_compute_shader_derivatives */
@@ -11374,7 +11573,7 @@ index d735338..2497d0d 100644
  
     /* VK_KHR_fragment_shading_rate */
     if (pdevice->info->props.has_attachment_shading_rate) {
-@@ -1462,6 +1767,9 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1462,6 +1774,9 @@ tu_get_properties(struct tu_physical_device *pdevice,
     os_get_page_size(&os_page_size);
     props->minPlacedMemoryMapAlignment = os_page_size;
  
@@ -11384,7 +11583,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_multi_draw */
     props->maxMultiDrawCount = 2048;
  
-@@ -1515,12 +1823,92 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1515,12 +1830,92 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->descriptorBufferAddressSpaceSize = ~0ull;
     props->combinedImageSamplerDensityMapDescriptorSize = 3 * FDL6_TEX_CONST_DWORDS * 4;
  
@@ -11477,7 +11676,7 @@ index d735338..2497d0d 100644
     props->fragmentDensityInvocations = false;
  
     /* VK_KHR_maintenance5 */
-@@ -1565,6 +1953,11 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1565,6 +1960,11 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->defaultVertexAttributeValue =
        VK_DEFAULT_VERTEX_ATTRIBUTE_VALUE_ZERO_ZERO_ZERO_ZERO_KHR;
  
@@ -11489,7 +11688,7 @@ index d735338..2497d0d 100644
     /* VK_EXT_host_image_copy */
  
     /* We don't use the layouts ATM so just report all layouts from
-@@ -1608,7 +2001,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1608,7 +2008,7 @@ tu_get_properties(struct tu_physical_device *pdevice,
        _mesa_blake3_init(&blake3_ctx);
  
        /* Make sure we don't match with other vendors */
@@ -11498,7 +11697,7 @@ index d735338..2497d0d 100644
        _mesa_blake3_update(&blake3_ctx, driver, strlen(driver));
  
        /* Hash in UBWC configuration */
-@@ -1634,6 +2027,35 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1634,6 +2034,35 @@ tu_get_properties(struct tu_physical_device *pdevice,
     props->maxDescriptorSetUpdateAfterBindAccelerationStructures = max_descriptor_set_size;
     props->minAccelerationStructureScratchOffsetAlignment = 128;
  
@@ -11534,8 +11733,12 @@ index d735338..2497d0d 100644
     /* VK_EXT_conservative_rasterization */
     props->primitiveOverestimationSize = 0.5 + 1 / 256.;
     props->maxExtraPrimitiveOverestimationSize = 0.5;
-@@ -1645,11 +2067,39 @@ tu_get_properties(struct tu_physical_device *pdevice,
-    props->fullyCoveredFragmentShaderInputVariable = false;
+@@ -1642,14 +2071,42 @@ tu_get_properties(struct tu_physical_device *pdevice,
+    props->conservativePointAndLineRasterization = false;
+    props->degenerateTrianglesRasterized = true;
+    props->degenerateLinesRasterized = false;
+-   props->fullyCoveredFragmentShaderInputVariable = false;
++   props->fullyCoveredFragmentShaderInputVariable = true;
     props->conservativeRasterizationPostDepthCoverage = false;
  
 +   /* VK_EXT_device_generated_commands */
@@ -11574,7 +11777,7 @@ index d735338..2497d0d 100644
     /* VK_VALVE_fragment_density_map_layered */
     props->maxFragmentDensityMapLayers =
        pdevice->info->props.has_hw_multiview ? MAX_VIEWS : 1;
-@@ -1672,11 +2122,75 @@ tu_get_properties(struct tu_physical_device *pdevice,
+@@ -1672,11 +2129,75 @@ tu_get_properties(struct tu_physical_device *pdevice,
     /* VK_ANDROID_native_buffer */
     props->sharedImage = vk_android_get_front_buffer_usage() != 0;
  
@@ -11650,7 +11853,7 @@ index d735338..2497d0d 100644
  }
  
  static const struct vk_pipeline_cache_object_ops *const cache_import_ops[] = {
-@@ -1741,13 +2255,12 @@ tu_physical_device_init(struct tu_physical_device *device,
+@@ -1741,13 +2262,12 @@ tu_physical_device_init(struct tu_physical_device *device,
     if (strncmp(fd_name, "FD", 2) == 0) {
        device->name = vk_asprintf(&instance->vk.alloc,
                                   VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE,
@@ -11666,7 +11869,7 @@ index d735338..2497d0d 100644
     }
     if (!device->name) {
        return vk_startup_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
-@@ -2155,6 +2668,12 @@ tu_GetPhysicalDeviceQueueFamilyProperties2(
+@@ -2155,6 +2675,12 @@ tu_GetPhysicalDeviceQueueFamilyProperties2(
                    (1u << pdevice->num_queue_families) - 1;
                 break;
              }
@@ -11679,7 +11882,7 @@ index d735338..2497d0d 100644
              default:
                 break;
              }
-@@ -2236,6 +2755,125 @@ tu_GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice pdev,
+@@ -2236,6 +2762,125 @@ tu_GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice pdev,
     }
  }
  
@@ -11805,7 +12008,7 @@ index d735338..2497d0d 100644
  VKAPI_ATTR VkResult VKAPI_CALL
  tu_GetPhysicalDeviceFragmentShadingRatesKHR(
     VkPhysicalDevice physicalDevice,
-@@ -2866,6 +3504,7 @@ tu_device_destroy_mutexes(struct tu_device *device)
+@@ -2866,6 +3511,7 @@ tu_device_destroy_mutexes(struct tu_device *device)
     u_rwlock_destroy(&device->dma_bo_lock);
     u_rwlock_destroy(&device->vm_bind_fence_lock);
     mtx_destroy(&device->submit_mutex);
@@ -11813,7 +12016,7 @@ index d735338..2497d0d 100644
  
     if (device->physical_device->has_set_iova) {
        mtx_destroy(&device->vma_mutex);
-@@ -2883,6 +3522,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2883,6 +3529,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
     struct tu_device *device;
     bool border_color_without_format = false;
     bool autotune_disable_preempt_optimize = false;
@@ -11822,7 +12025,7 @@ index d735338..2497d0d 100644
  
     vk_foreach_struct_const (sType, ext, pCreateInfo->pNext) {
        switch (sType) {
-@@ -2891,6 +3532,18 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2891,6 +3539,18 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
              static_cast<const VkPhysicalDeviceCustomBorderColorFeaturesEXT *>(ext)
                 ->customBorderColorWithoutFormat;
           break;
@@ -11841,7 +12044,7 @@ index d735338..2497d0d 100644
        default:
           break;
        }
-@@ -2956,8 +3609,14 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2956,8 +3616,14 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
  
     device->instance = physical_device->instance;
     device->physical_device = physical_device;
@@ -11856,7 +12059,7 @@ index d735338..2497d0d 100644
  
     result = tu_drm_device_init(device);
     if (result != VK_SUCCESS) {
-@@ -2991,6 +3650,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -2991,6 +3657,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
     u_rwlock_init(&device->dma_bo_lock);
     u_rwlock_init(&device->vm_bind_fence_lock);
     mtx_init(&device->submit_mutex, mtx_plain);
@@ -11864,7 +12067,7 @@ index d735338..2497d0d 100644
  
     if (physical_device->has_set_iova) {
        mtx_init(&device->vma_mutex, mtx_plain);
-@@ -3111,7 +3771,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -3111,7 +3778,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
        device->vsc_prim_strm_pitch = 0x4000 + VSC_PAD;
     }
  
@@ -11874,7 +12077,7 @@ index d735338..2497d0d 100644
        global_size += TU_BORDER_COLOR_COUNT * sizeof(struct bcolor_entry);
  
     tu_bo_suballocator_init(
-@@ -3182,6 +3843,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
+@@ -3182,6 +3850,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
     global->dbg_gmem_taken_stores = 0;
  
     global->zero_64b = 0;
@@ -11882,7 +12085,7 @@ index d735338..2497d0d 100644
  
     for (int i = 0; i < TU_BORDER_COLOR_BUILTIN; i++) {
        VkClearColorValue border_color = vk_border_color_value(static_cast<VkBorderColor>(i));
-@@ -3460,6 +4122,18 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+@@ -3460,6 +4129,18 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
  
     if (device->null_accel_struct_bo)
        tu_bo_finish(device, device->null_accel_struct_bo);
@@ -11901,7 +12104,7 @@ index d735338..2497d0d 100644
  
     list_for_each_entry_safe(struct tu_copy_timestamp_data, data,
                              &device->copy_timestamp_cs_pool, node)
-@@ -3502,6 +4176,54 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
+@@ -3502,6 +4183,54 @@ tu_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
     vk_free(&device->vk.alloc, device);
  }
  
@@ -11956,7 +12159,7 @@ index d735338..2497d0d 100644
  VkResult
  tu_get_scratch_bo(struct tu_device *dev, uint64_t size, struct tu_bo **bo)
  {
-@@ -3757,8 +4479,13 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3757,8 +4486,13 @@ tu_AllocateMemory(VkDevice _device,
     struct tu_memory_heap *mem_heap = &device->physical_device->heap;
     uint64_t mem_heap_used =
        vk_memory_budget_used(device->physical_device->memory_budget, 0);
@@ -11972,7 +12175,7 @@ index d735338..2497d0d 100644
  
     mem = static_cast<struct tu_device_memory *>(vk_device_memory_create(
        &device->vk, pAllocateInfo, pAllocator, sizeof(*mem)));
-@@ -3772,6 +4499,9 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3772,6 +4506,9 @@ tu_AllocateMemory(VkDevice _device,
        return VK_SUCCESS;
     }
  
@@ -11982,7 +12185,7 @@ index d735338..2497d0d 100644
     mem->size = pAllocateInfo->allocationSize;
     mem->refcnt = 1;
  
-@@ -3787,6 +4517,8 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3787,6 +4524,8 @@ tu_AllocateMemory(VkDevice _device,
  
     const VkImportMemoryFdInfoKHR *fd_info =
        vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
@@ -11991,7 +12194,7 @@ index d735338..2497d0d 100644
  
     const uint64_t alignment = mem->vk.alignment;
  
-@@ -3808,6 +4540,20 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3808,6 +4547,20 @@ tu_AllocateMemory(VkDevice _device,
           /* take ownership and close the fd */
           close(fd_info->fd);
        }
@@ -12012,7 +12215,7 @@ index d735338..2497d0d 100644
     } else if (mem->vk.ahardware_buffer) {
  #ifdef VK_USE_PLATFORM_ANDROID_KHR
        const native_handle_t *handle = AHardwareBuffer_getNativeHandle(mem->vk.ahardware_buffer);
-@@ -3915,6 +4661,16 @@ tu_AllocateMemory(VkDevice _device,
+@@ -3915,6 +4668,16 @@ tu_AllocateMemory(VkDevice _device,
     return VK_SUCCESS;
  }
  
@@ -12029,7 +12232,7 @@ index d735338..2497d0d 100644
  VkResult
  tu_allocate_lazy_memory(struct tu_device *dev,
                          struct tu_device_memory *mem)
-@@ -4539,6 +5295,40 @@ tu_GetMemoryFdPropertiesKHR(VkDevice _device,
+@@ -4539,6 +5302,40 @@ tu_GetMemoryFdPropertiesKHR(VkDevice _device,
     return VK_SUCCESS;
  }
  
@@ -12070,7 +12273,7 @@ index d735338..2497d0d 100644
  VKAPI_ATTR void VKAPI_CALL
  tu_GetPhysicalDeviceMultisamplePropertiesEXT(
     VkPhysicalDevice                            physicalDevice,
-@@ -4765,3 +5555,177 @@ tu_SetDebugUtilsObjectNameEXT(
+@@ -4765,3 +5562,177 @@ tu_SetDebugUtilsObjectNameEXT(
  
     return result;
  }
@@ -14633,7 +14836,7 @@ index 0000000..9c7b1e9
 +}
 +TU_GENX(tu_CmdExecuteGeneratedCommandsEXT);
 diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
-index 4417f8b..6dd2553 100644
+index 4417f8b..e23feb6 100644
 --- a/src/freedreno/vulkan/tu_formats.cc
 +++ b/src/freedreno/vulkan/tu_formats.cc
 @@ -145,8 +145,9 @@ tu_physical_device_get_format_properties(
@@ -14766,7 +14969,7 @@ index 4417f8b..6dd2553 100644
        if (!(physical_device->has_sparse_prr && physical_device->info->props.ubwc_all_formats_compatible))
           return tu_image_unsupported_format(pImageFormatProperties);
  
-@@ -595,7 +637,7 @@ tu_get_image_format_properties(
+@@ -595,17 +637,25 @@ tu_get_image_format_properties(
           return tu_image_unsupported_format(pImageFormatProperties);
  
        /* Sparse isn't compatible with HIC */
@@ -14775,8 +14978,20 @@ index 4417f8b..6dd2553 100644
           return tu_image_unsupported_format(pImageFormatProperties);
  
        /* We can't support sparse when we force linear tiling, so disable
-@@ -605,7 +647,7 @@ tu_get_image_format_properties(
-       if (info->type != VK_IMAGE_TYPE_2D ||
+        * sparse with formats or usages which could cause us to fall back to
+-       * linear. We also currently don't support sparse for 3D images.
++       * linear. For 3D images, restrict to non-compressed power-of-two color
++       * formats whose 4 KiB macrotiles pack cleanly into 64 KiB blocks.
+        */
+-      if (info->type != VK_IMAGE_TYPE_2D ||
++      uint32_t bpp = vk_format_get_blocksizebits(info->format) / 8;
++      bool sparse_3d_ok =
++         info->type == VK_IMAGE_TYPE_3D &&
++         !vk_format_is_depth_or_stencil(info->format) &&
++         !vk_format_is_compressed(info->format) &&
++         util_is_power_of_two_nonzero(bpp) &&
++         bpp <= 16;
++      if ((info->type != VK_IMAGE_TYPE_2D && !sparse_3d_ok) ||
            info->tiling != VK_IMAGE_TILING_OPTIMAL ||
            !tiling_possible(info->format) ||
 -          (info->usage & VK_IMAGE_USAGE_FRAGMENT_DENSITY_MAP_BIT_EXT))
@@ -14784,7 +14999,7 @@ index 4417f8b..6dd2553 100644
           return tu_image_unsupported_format(pImageFormatProperties);
     }
  
-@@ -644,11 +686,11 @@ tu_get_image_format_properties(
+@@ -644,11 +694,11 @@ tu_get_image_format_properties(
         (format_feature_flags &
          (VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
           VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT)) &&
@@ -14801,7 +15016,7 @@ index 4417f8b..6dd2553 100644
        sampleCounts |= VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT;
  
        /* a7xx supports 8x MSAA except for 128-bit formats. */
-@@ -671,8 +713,8 @@ tu_get_image_format_properties(
+@@ -671,8 +721,8 @@ tu_get_image_format_properties(
      * Otherwise we'd unnecessarily disallow it.
      */
  
@@ -14812,7 +15027,7 @@ index 4417f8b..6dd2553 100644
        image_usage = 0;
  
     if (image_usage & VK_IMAGE_USAGE_SAMPLED_BIT) {
-@@ -938,20 +980,22 @@ tu_GetPhysicalDeviceImageFormatProperties2(
+@@ -938,20 +988,22 @@ tu_GetPhysicalDeviceImageFormatProperties2(
         *    VK_SUCCESS, the implementation must return VK_TRUE in
         *    optimalDeviceAccess.
         */
@@ -14839,7 +15054,7 @@ index 4417f8b..6dd2553 100644
                          physical_device->info, VK_SAMPLE_COUNT_1_BIT, 1,
                          physical_device->info->props.has_z24uint_s8uint));
     }
-@@ -963,12 +1007,14 @@ tu_GetPhysicalDeviceImageFormatProperties2(
+@@ -963,12 +1015,14 @@ tu_GetPhysicalDeviceImageFormatProperties2(
        compression_props->imageCompressionFixedRateFlags =
           VK_IMAGE_COMPRESSION_FIXED_RATE_NONE_EXT;
  
@@ -14856,7 +15071,7 @@ index 4417f8b..6dd2553 100644
                         physical_device->info->props.has_z24uint_s8uint);
  
 diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
-index ac092eb..e142cd0 100644
+index ac092eb..30f58a8 100644
 --- a/src/freedreno/vulkan/tu_image.cc
 +++ b/src/freedreno/vulkan/tu_image.cc
 @@ -260,6 +260,10 @@ tu_image_view_init(struct tu_device *device,
@@ -14934,7 +15149,18 @@ index ac092eb..e142cd0 100644
     if (TU_DEBUG(NOUBWC)) {
        ubwc_enabled = false;
     }
-@@ -1077,6 +1086,17 @@ tu_CreateImage(VkDevice _device,
+@@ -761,6 +770,10 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
+       tile_mode = TILE6_LINEAR;
+    }
+ 
++   /* Sparse residency relies on tiled 4 KiB macrotiles on all mip levels. */
++   if (image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT)
++      force_disable_linear_fallback = true;
++
+    /* We cannot support sparse residency with linear images, it should've been
+     * rejected.
+     */
+@@ -1077,6 +1090,17 @@ tu_CreateImage(VkDevice _device,
                  sizeof(client_address));
        }
  
@@ -14952,7 +15178,7 @@ index ac092eb..e142cd0 100644
        result = tu_sparse_vma_init(device, &image->vk.base, &image->vma,
                                    &image->iova, flags, image->total_size, 0,
                                    client_address);
-@@ -1250,7 +1270,8 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
+@@ -1250,7 +1274,8 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
           VkMemoryDedicatedRequirements *req =
              static_cast<VkMemoryDedicatedRequirements *>(ext);
           req->requiresDedicatedAllocation =
@@ -14962,7 +15188,35 @@ index ac092eb..e142cd0 100644
           req->prefersDedicatedAllocation = req->requiresDedicatedAllocation;
           break;
        }
-@@ -1295,8 +1316,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+@@ -1262,19 +1287,23 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
+ 
+ 
+ static VkSparseImageFormatProperties
+-tu_fill_sparse_image_fmt_props(VkImageAspectFlags aspects,
++tu_fill_sparse_image_fmt_props(VkImageType type,
++                               VkImageAspectFlags aspects,
+                                const enum pipe_format format,
+                                VkSampleCountFlags samples)
+ {
+-   uint32_t width, height;
+-   fdl_get_sparse_block_size(format, samples, &width, &height);
++   uint32_t width, height, depth = 1;
++   if (type == VK_IMAGE_TYPE_3D)
++      fdl_get_sparse_3d_block_size(format, &width, &height, &depth);
++   else
++      fdl_get_sparse_block_size(format, samples, &width, &height);
+ 
+    VkSparseImageFormatProperties sparse_format_props = {
+       .aspectMask = aspects,
+       .imageGranularity = {
+          .width = width * util_format_get_blockwidth(format),
+          .height = height * util_format_get_blockheight(format),
+-         .depth = 1,
++         .depth = depth,
+       },
+       .flags = 0,
+    };
+@@ -1295,8 +1324,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
      * props.  The easiest way to do this is to just call
      * tu_GetPhysicalDeviceImageFormatProperties2()
      */
@@ -14976,7 +15230,73 @@ index ac092eb..e142cd0 100644
        .format = pFormatInfo->format,
        .type = pFormatInfo->type,
        .tiling = pFormatInfo->tiling,
-@@ -1649,6 +1675,24 @@ tu_GetImageOpaqueCaptureDescriptorDataEXT(VkDevice device,
+@@ -1324,8 +1358,9 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+       return;
+    }
+ 
+-   /* We should already reject non-2D images */
+-   assert(pFormatInfo->type == VK_IMAGE_TYPE_2D);
++   /* We should already reject 1D images */
++   assert(pFormatInfo->type == VK_IMAGE_TYPE_2D ||
++          pFormatInfo->type == VK_IMAGE_TYPE_3D);
+ 
+    VK_OUTARRAY_MAKE_TYPED(VkSparseImageFormatProperties2, out,
+                           pProperties, pPropertyCount);
+@@ -1341,13 +1376,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+             tu6_plane_format(pFormatInfo->format, tu6_plane_index(pFormatInfo->format, aspect));
+          vk_outarray_append_typed(VkSparseImageFormatProperties2, &out, props) {
+             props->properties =
+-               tu_fill_sparse_image_fmt_props(aspect, aspect_format,
++               tu_fill_sparse_image_fmt_props(pFormatInfo->type, aspect, aspect_format,
+                                               pFormatInfo->samples);
+          }
+       }
+    } else {
+       vk_outarray_append_typed(VkSparseImageFormatProperties2, &out, props) {
+-         props->properties = tu_fill_sparse_image_fmt_props(aspects, pipe_format,
++         props->properties = tu_fill_sparse_image_fmt_props(pFormatInfo->type, aspects, pipe_format,
+                                                             pFormatInfo->samples);
+       }
+    }
+@@ -1355,10 +1390,11 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+ 
+ static VkSparseImageMemoryRequirements
+ tu_fill_sparse_image_memory_reqs(const struct fdl_layout *layout,
++                                 VkImageType type,
+                                  VkImageAspectFlags aspects)
+ {
+    VkSparseImageFormatProperties sparse_format_props =
+-      tu_fill_sparse_image_fmt_props(aspects,
++      tu_fill_sparse_image_fmt_props(type, aspects,
+                                      layout->format,
+                                      layout->nr_samples);
+ 
+@@ -1367,7 +1403,7 @@ tu_fill_sparse_image_memory_reqs(const struct fdl_layout *layout,
+       .imageMipTailFirstLod = layout->mip_tail_first_lod,
+       .imageMipTailSize = fdl_sparse_miptail_size(layout),
+       .imageMipTailOffset = fdl_sparse_miptail_offset(layout),
+-      .imageMipTailStride = layout->layer_size,
++      .imageMipTailStride = layout->layer_first ? layout->layer_size : 0,
+    };
+ 
+    return sparse_memory_reqs;
+@@ -1399,13 +1435,14 @@ tu_get_image_sparse_memory_requirements(
+             &image->layout[tu6_plane_index(image->vk.format, aspect)];
+          vk_outarray_append_typed(VkSparseImageMemoryRequirements2, &out, reqs) {
+             reqs->memoryRequirements =
+-               tu_fill_sparse_image_memory_reqs(layout, aspect);
++               tu_fill_sparse_image_memory_reqs(layout, image->vk.image_type, aspect);
+          };
+       }
+    } else {
+       vk_outarray_append_typed(VkSparseImageMemoryRequirements2, &out, reqs) {
+          reqs->memoryRequirements =
+             tu_fill_sparse_image_memory_reqs(&image->layout[0],
++                                             image->vk.image_type,
+                                              image->vk.aspects);
+       };
+    }
+@@ -1649,6 +1686,24 @@ tu_GetImageOpaqueCaptureDescriptorDataEXT(VkDevice device,
     return VK_SUCCESS;
  }
  
@@ -15001,6 +15321,129 @@ index ac092eb..e142cd0 100644
  /* The native macrotile size is 4K, and the page size is also 4K, so the
   * most natural thing would be to expose 4K tiles. But that isn't compatible
   * with D3D requirements, so we have to emulate 64K "sparse tiles" on the
+@@ -1711,11 +1766,16 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
+                                      bind->subresource.aspectMask)];
+    struct tu_bo *bo = mem ? mem->bo : NULL;
+    uint64_t bo_offset = mem ? bind->memoryOffset : 0;
+-   uint32_t sparse_width, sparse_height;
++   uint32_t sparse_width, sparse_height, sparse_depth = 1;
+    uint32_t macrotile_width, macrotile_height;
+-   fdl_get_sparse_block_size(layout->format,
+-                             layout->nr_samples,
+-                             &sparse_width, &sparse_height);
++   bool is_3d = image->vk.image_type == VK_IMAGE_TYPE_3D;
++   if (is_3d)
++      fdl_get_sparse_3d_block_size(layout->format,
++                                   &sparse_width, &sparse_height, &sparse_depth);
++   else
++      fdl_get_sparse_block_size(layout->format,
++                                layout->nr_samples,
++                                &sparse_width, &sparse_height);
+    fdl6_get_ubwc_macrotile_size(layout,
+                                 &macrotile_width, &macrotile_height);
+    assert(sparse_width % macrotile_width == 0);
+@@ -1729,11 +1789,17 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
+    uint32_t y_start = bind->offset.y / blockheight;
+    uint32_t y_end = DIV_ROUND_UP(bind->offset.y + bind->extent.height,
+                                  blockheight);
++   uint32_t z_start = is_3d ? bind->offset.z : 0;
++   uint32_t z_end = is_3d ? (bind->offset.z + bind->extent.depth) : 1;
+    uint32_t cpp = layout->cpp;
+    uint32_t pitch = fdl_pitch(layout, bind->subresource.mipLevel);
+-   uint64_t image_offset = fdl_surface_offset(layout,
+-                                              bind->subresource.mipLevel,
+-                                              bind->subresource.arrayLayer);
++   uint64_t image_offset = is_3d
++      ? layout->slices[bind->subresource.mipLevel].offset
++      : fdl_surface_offset(layout, bind->subresource.mipLevel,
++                           bind->subresource.arrayLayer);
++   uint64_t slice_stride = is_3d
++      ? layout->slices[bind->subresource.mipLevel].size0
++      : 0;
+    uint32_t bank_mask = fdl6_get_bank_mask(layout,
+                                            bind->subresource.mipLevel,
+                                            &device->physical_device->ubwc_config);
+@@ -1748,40 +1814,47 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
+    uint64_t prev_bo_offset = 0;
+    uint64_t bind_range = 0;
+ 
+-   for (unsigned sy = y_start; sy < y_end; sy += sparse_height) {
+-      for (unsigned sx = x_start; sx < x_end; sx += sparse_width,
+-           bo_offset += 65536) {
+-         uint64_t row_bo_offset = bo_offset;
+-         for (unsigned ty = sy; ty < MIN2(sy + sparse_height, y_end);
+-              ty += macrotile_height,
+-              row_bo_offset += sparse_width * macrotile_height * cpp) {
+-            uint64_t row_image_offset = image_offset + pitch * ty;
+-            uint32_t x_swizzle = (ty & bank_mask) << bank_shift;
+-            uint64_t column_bo_offset = row_bo_offset;
+-            for (unsigned tx = sx; tx < MIN2(sx + sparse_width, x_end);
+-                 tx += macrotile_width, column_bo_offset += 4096) {
+-               uint64_t image_offset =
+-                  ((tx * macrotile_height * cpp) ^ x_swizzle) + row_image_offset;
+-
+-               /* Try to combine consecutive binds. In most cases, depending
+-                * on the x_swizzle, we should be able to map the whole row of
+-                * the sparse tile at once.
+-                */
+-               if (!bind_range) {
+-                  prev_image_offset = image_offset;
+-                  prev_bo_offset = bo ? column_bo_offset : 0;
+-                  bind_range = 4096;
+-               } else if (prev_image_offset + bind_range == image_offset &&
+-                          (!bo || prev_bo_offset + bind_range == column_bo_offset)) {
+-                  bind_range += 4096;
+-               } else {
+-                  tu_submit_add_bind(device, submit, &image->vma,
+-                                     prev_image_offset, bo, prev_bo_offset,
+-                                     bind_range);
+-                  prev_image_offset = image_offset;
+-                  prev_bo_offset = bo ? column_bo_offset : 0;
+-                  bind_range = 4096;
++   for (unsigned sz = z_start; sz < z_end; sz += sparse_depth) {
++      for (unsigned sy = y_start; sy < y_end; sy += sparse_height) {
++         for (unsigned sx = x_start; sx < x_end; sx += sparse_width,
++              bo_offset += 65536) {
++            uint64_t slice_bo_offset = bo_offset;
++            for (unsigned tz = sz; tz < MIN2(sz + sparse_depth, z_end); tz++) {
++               uint64_t slice_image_offset = image_offset + tz * slice_stride;
++               uint64_t row_bo_offset = slice_bo_offset;
++               for (unsigned ty = sy; ty < MIN2(sy + sparse_height, y_end);
++                    ty += macrotile_height,
++                    row_bo_offset += sparse_width * macrotile_height * cpp) {
++                  uint64_t row_image_offset = slice_image_offset + pitch * ty;
++                  uint32_t x_swizzle = (ty & bank_mask) << bank_shift;
++                  uint64_t column_bo_offset = row_bo_offset;
++                  for (unsigned tx = sx; tx < MIN2(sx + sparse_width, x_end);
++                       tx += macrotile_width, column_bo_offset += 4096) {
++                     uint64_t dst_offset =
++                        ((tx * macrotile_height * cpp) ^ x_swizzle) + row_image_offset;
++
++                     /* Try to combine consecutive binds. In most cases, depending
++                      * on the x_swizzle, we should be able to map the whole row of
++                      * the sparse tile at once.
++                      */
++                     if (!bind_range) {
++                        prev_image_offset = dst_offset;
++                        prev_bo_offset = bo ? column_bo_offset : 0;
++                        bind_range = 4096;
++                     } else if (prev_image_offset + bind_range == dst_offset &&
++                                (!bo || prev_bo_offset + bind_range == column_bo_offset)) {
++                        bind_range += 4096;
++                     } else {
++                        tu_submit_add_bind(device, submit, &image->vma,
++                                           prev_image_offset, bo, prev_bo_offset,
++                                           bind_range);
++                        prev_image_offset = dst_offset;
++                        prev_bo_offset = bo ? column_bo_offset : 0;
++                        bind_range = 4096;
++                     }
++                  }
+                }
++               slice_bo_offset += (sparse_width * sparse_height * cpp);
+             }
+          }
+       }
 diff --git a/src/freedreno/vulkan/tu_knl.cc b/src/freedreno/vulkan/tu_knl.cc
 index e2b0a14..b1b4111 100644
 --- a/src/freedreno/vulkan/tu_knl.cc
@@ -20288,7 +20731,7 @@ index dceebd5..514dc51 100644
     bool load_stencil;
     bool store_stencil;
 diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
-index 7ddec13..25f1e06 100644
+index 7ddec13..1df5ab9 100644
 --- a/src/freedreno/vulkan/tu_pipeline.cc
 +++ b/src/freedreno/vulkan/tu_pipeline.cc
 @@ -18,6 +18,7 @@
@@ -21377,18 +21820,19 @@ index 7ddec13..25f1e06 100644
        ));
        tu_cs_emit_regs(cs, GRAS_SU_DEPTH_CNTL(CHIP, depth_test));
        tu_cs_emit_regs(cs,
-@@ -3895,7 +4518,9 @@ tu6_emit_prim_mode_sysmem(struct tu_cs *cs,
+@@ -3895,7 +4518,10 @@ tu6_emit_prim_mode_sysmem(struct tu_cs *cs,
      */
     enum a6xx_single_prim_mode sysmem_prim_mode =
        (raster_order_attachment_access || feedback_loops ||
 -       fs->fs.dynamic_input_attachments_used) ?
 +       fs->fs.dynamic_input_attachments_used ||
 +       fs->fs.uses_fbfetch_output ||
-+       fs->fs.fbfetch_coherent) ?
++       fs->fs.fbfetch_coherent ||
++       fs->fs.uses_interlock) ?
        FLUSH_PER_OVERLAP_AND_OVERWRITE : NO_FLUSH;
  
     if (sysmem_prim_mode == FLUSH_PER_OVERLAP_AND_OVERWRITE)
-@@ -4056,12 +4681,14 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
+@@ -4056,12 +4682,14 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
     }
  #define DRAW_STATE(name, id, ...) DRAW_STATE_COND(name, id, true, __VA_ARGS__)
  
@@ -21409,7 +21853,7 @@ index 7ddec13..25f1e06 100644
     /* If (a) per-view viewport is used or (b) we don't know yet, then we need
      * to set viewport and stencil state dynamically.
      *
-@@ -4151,7 +4778,8 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
+@@ -4151,7 +4779,8 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
                        pipeline->disable_fs.valid,
                     builder->graphics_state.rs, builder->graphics_state.vp,
                     builder->graphics_state.mv->view_mask != 0 &&
@@ -21419,7 +21863,7 @@ index 7ddec13..25f1e06 100644
                     pipeline->program.per_view_viewport,
                     pipeline->disable_fs.disable_fs,
                     builder->fragment_density_map);
-@@ -4164,14 +4792,16 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
+@@ -4164,14 +4793,16 @@ tu_pipeline_builder_emit_state(struct tu_pipeline_builder *builder,
                     builder->graphics_state.ds,
                     builder->graphics_state.rp,
                     builder->graphics_state.rs);
@@ -21444,7 +21888,7 @@ index 7ddec13..25f1e06 100644
     bool has_raster_order_state = false;
     if (pipeline->type == TU_PIPELINE_GRAPHICS) {
        has_raster_order_state = true;
-@@ -4334,21 +4964,28 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
+@@ -4334,21 +4965,28 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
     }
  #define DRAW_STATE(name, id, ...) DRAW_STATE_COND(name, id, false, __VA_ARGS__)
  
@@ -21484,7 +21928,7 @@ index 7ddec13..25f1e06 100644
  
  #undef tu6_emit_vertex_stride
  #undef tu6_vertex_stride_size
-@@ -4418,7 +5055,8 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
+@@ -4418,7 +5056,8 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
      * registers -- the driver handles multiview via draw duplication.
      */
     bool hw_multiview = cmd->state.vk_mv.view_mask != 0 &&
@@ -21494,7 +21938,7 @@ index 7ddec13..25f1e06 100644
     DRAW_STATE_COND(rast, TU_DYNAMIC_STATE_RAST,
                     cmd->state.dirty & (TU_CMD_DIRTY_SUBPASS |
                                         TU_CMD_DIRTY_FDM |
-@@ -4439,14 +5077,19 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
+@@ -4439,14 +5078,19 @@ tu_emit_draw_state(struct tu_cmd_buffer *cmd)
                     &cmd->vk.dynamic_graphics_state.ds,
                     &cmd->state.vk_rp,
                     &cmd->vk.dynamic_graphics_state.rs);
@@ -21522,14 +21966,15 @@ index 7ddec13..25f1e06 100644
     if (!cmd->device->physical_device->info->props.has_coherent_ubwc_flag_caches) {
        DRAW_STATE_COND(prim_mode_sysmem,
                        TU_DYNAMIC_STATE_PRIM_MODE_SYSMEM,
-@@ -4533,15 +5176,17 @@ tu_pipeline_builder_parse_rasterization_order(
+@@ -4533,15 +5177,18 @@ tu_pipeline_builder_parse_rasterization_order(
     if (builder->rasterizer_discard)
        return;
  
 +   bool uses_fbfetch =
 +      pipeline->shaders[MESA_SHADER_FRAGMENT] &&
 +      (pipeline->shaders[MESA_SHADER_FRAGMENT]->variant->fs.uses_fbfetch_output ||
-+       pipeline->shaders[MESA_SHADER_FRAGMENT]->variant->fs.fbfetch_coherent);
++       pipeline->shaders[MESA_SHADER_FRAGMENT]->variant->fs.fbfetch_coherent ||
++       pipeline->shaders[MESA_SHADER_FRAGMENT]->fs.uses_interlock);
 +
     bool raster_order_attachment_access =
        pipeline->output.raster_order_attachment_access ||
@@ -21544,7 +21989,7 @@ index 7ddec13..25f1e06 100644
     enum a6xx_single_prim_mode gmem_prim_mode = NO_FLUSH;
  
     if (raster_order_attachment_access) {
-@@ -4575,6 +5220,10 @@ tu_pipeline_finish(struct tu_pipeline *pipeline,
+@@ -4575,6 +5222,10 @@ tu_pipeline_finish(struct tu_pipeline *pipeline,
     tu_suballoc_bo_free(&dev->pipeline_suballoc, &pipeline->bo);
     mtx_unlock(&dev->pipeline_mutex);
  
@@ -21555,7 +22000,7 @@ index 7ddec13..25f1e06 100644
     if (pipeline->type == TU_PIPELINE_GRAPHICS_LIB) {
        struct tu_graphics_lib_pipeline *library =
           tu_pipeline_to_graphics_lib(pipeline);
-@@ -4675,6 +5324,14 @@ tu_pipeline_builder_build(struct tu_pipeline_builder *builder,
+@@ -4675,6 +5326,14 @@ tu_pipeline_builder_build(struct tu_pipeline_builder *builder,
           vk_object_free(&builder->device->vk, builder->alloc, *pipeline);
           return result;
        }
@@ -21570,7 +22015,7 @@ index 7ddec13..25f1e06 100644
     }
  
     result = tu_pipeline_allocate_cs(builder->device, *pipeline,
-@@ -5041,6 +5698,12 @@ tu_compute_pipeline_create(VkDevice device,
+@@ -5041,6 +5700,12 @@ tu_compute_pipeline_create(VkDevice device,
     VK_FROM_HANDLE(tu_device, dev, device);
     VK_FROM_HANDLE(vk_pipeline_cache, cache, pipelineCache);
     VK_FROM_HANDLE(tu_pipeline_layout, layout, pCreateInfo->layout);
@@ -21583,7 +22028,7 @@ index 7ddec13..25f1e06 100644
     const VkPipelineShaderStageCreateInfo *stage_info = &pCreateInfo->stage;
     VkResult result;
     const struct ir3_shader_variant *v = NULL;
-@@ -5093,15 +5756,35 @@ tu_compute_pipeline_create(VkDevice device,
+@@ -5093,15 +5758,35 @@ tu_compute_pipeline_create(VkDevice device,
  
     unsigned char pipeline_blake3[BLAKE3_KEY_LEN];
     tu_hash_compute(pipeline_blake3, flags, stage_info, layout, &key);
@@ -21620,7 +22065,7 @@ index 7ddec13..25f1e06 100644
        shader =
           tu_pipeline_cache_lookup(cache, pipeline_blake3, sizeof(pipeline_blake3),
                                    &application_cache_hit);
-@@ -5123,13 +5806,14 @@ tu_compute_pipeline_create(VkDevice device,
+@@ -5123,13 +5808,14 @@ tu_compute_pipeline_create(VkDevice device,
  
        struct ir3_shader_key ir3_key = {};
  
@@ -21637,7 +22082,7 @@ index 7ddec13..25f1e06 100644
        tu_lower_nir(dev, nir, &key, &ir3_key, &info);
        result = tu_shader_create(dev, &shader, nir, &key, &info, &ir3_key,
                                  pipeline_blake3, sizeof(pipeline_blake3), layout,
-@@ -5233,6 +5917,242 @@ tu_CreateComputePipelines(VkDevice device,
+@@ -5233,6 +5919,242 @@ tu_CreateComputePipelines(VkDevice device,
  }
  TU_GENX(tu_CreateComputePipelines);
  
@@ -21880,7 +22325,7 @@ index 7ddec13..25f1e06 100644
  VKAPI_ATTR void VKAPI_CALL
  tu_DestroyPipeline(VkDevice _device,
                     VkPipeline _pipeline,
-@@ -5405,3 +6325,27 @@ tu_GetPipelineExecutableInternalRepresentationsKHR(
+@@ -5405,3 +6327,27 @@ tu_GetPipelineExecutableInternalRepresentationsKHR(
  
     return incomplete_text ? VK_INCOMPLETE : vk_outarray_status(&out);
  }
@@ -25457,10 +25902,10 @@ index c69e114..ade2f07 100644
                                 VK_OBJECT_TYPE_SAMPLER)
  
 diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
-index c383d49..fc330a0 100644
+index c383d49..c0c255a 100644
 --- a/src/freedreno/vulkan/tu_shader.cc
 +++ b/src/freedreno/vulkan/tu_shader.cc
-@@ -7,6 +7,10 @@
+@@ -7,11 +7,16 @@
  
  #include <initializer_list>
  
@@ -25471,7 +25916,13 @@ index c383d49..fc330a0 100644
  #include "nir/nir_xfb_info.h"
  #include "spirv/nir_spirv.h"
  #include "util/blob.h"
-@@ -27,6 +31,245 @@
+ #include "util/macros.h"
+ #include "util/mesa-blake3.h"
++#include "util/u_dynarray.h"
+ #include "vk_nir.h"
+ #include "vk_nir_convert_ycbcr.h"
+ #include "vk_pipeline.h"
+@@ -27,6 +32,245 @@
  #include "tu_sampler.h"
  #include "tu_subsampled_image.h"
  
@@ -25717,7 +26168,7 @@ index c383d49..fc330a0 100644
  static void
  init_ir3_nir_options(struct ir3_shader_nir_options *options,
                       const struct tu_shader_key *key)
-@@ -54,8 +297,12 @@ static const struct spirv_to_nir_options tu_spirv_options = {
+@@ -54,8 +298,12 @@ static const struct spirv_to_nir_options tu_spirv_options = {
     /* Accessed via ldl/stl */
     .shared_addr_format = nir_address_format_32bit_offset,
  
@@ -25730,7 +26181,7 @@ index c383d49..fc330a0 100644
  
     .min_ubo_alignment = 64,
     .min_ssbo_alignment = 4,
-@@ -168,6 +415,230 @@ tu_destroy_softfloat(struct tu_device *dev)
+@@ -168,6 +416,527 @@ tu_destroy_softfloat(struct tu_device *dev)
        ralloc_free(dev->float64_shader);
  }
  
@@ -25809,6 +26260,303 @@ index c383d49..fc330a0 100644
 +   if (progress)
 +      nir->info.bit_sizes_float |= 64;
 +   return progress;
++}
++
++static bool
++tu_nir_lower_interlock(nir_shader *nir)
++{
++   if (nir->info.stage != MESA_SHADER_FRAGMENT)
++      return false;
++
++   bool progress = false;
++   nir_foreach_function_impl(impl, nir) {
++      nir_foreach_block(block, impl) {
++         nir_foreach_instr_safe(instr, block) {
++            if (instr->type != nir_instr_type_intrinsic)
++               continue;
++            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++            if (intr->intrinsic == nir_intrinsic_begin_invocation_interlock ||
++                intr->intrinsic == nir_intrinsic_end_invocation_interlock) {
++               nir_instr_remove(instr);
++               progress = true;
++            }
++         }
++      }
++      if (progress)
++         nir_progress(true, impl, nir_metadata_control_flow);
++   }
++   return progress;
++}
++
++static bool
++tu_nir_lower_fully_covered(nir_shader *nir)
++{
++   if (nir->info.stage != MESA_SHADER_FRAGMENT)
++      return false;
++
++   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
++   if (!impl)
++      return false;
++
++   bool found = false;
++   nir_foreach_block(block, impl) {
++      nir_foreach_instr(instr, block) {
++         if (instr->type == nir_instr_type_intrinsic &&
++             nir_instr_as_intrinsic(instr)->intrinsic ==
++                nir_intrinsic_load_fully_covered) {
++            found = true;
++            break;
++         }
++      }
++      if (found)
++         break;
++   }
++   if (!found)
++      return false;
++
++   /* Evaluate linear pixel-center barycentrics and their screen-space
++    * derivatives at the top of the entry block so ddx/ddy remain in uniform
++    * control flow even when FullyCoveredEXT is read inside a branch.
++    * Since min(u, v, w) over the pixel square is symmetric in all 3 vertices,
++    * no provoking-vertex permutation or vertex-stage varying injection is
++    * required.
++    */
++   nir_builder top = nir_builder_at(nir_before_impl(impl));
++   nir_def *ij = nir_load_barycentric_pixel(
++      &top, 32, .interp_mode = INTERP_MODE_NOPERSPECTIVE);
++   nir_def *v = nir_channel(&top, ij, 0);
++   nir_def *w = nir_channel(&top, ij, 1);
++   nir_def *u = nir_fsub(&top, nir_imm_float(&top, 1.0f), nir_fadd(&top, v, w));
++
++   nir_def *ux = nir_ddx_fine(&top, u);
++   nir_def *uy = nir_ddy_fine(&top, u);
++   nir_def *vx = nir_ddx_fine(&top, v);
++   nir_def *vy = nir_ddy_fine(&top, v);
++   nir_def *wx = nir_fneg(&top, nir_fadd(&top, ux, vx));
++   nir_def *wy = nir_fneg(&top, nir_fadd(&top, uy, vy));
++
++   nir_def *half = nir_imm_float(&top, 0.5f);
++   nir_def *zero = nir_imm_float(&top, 0.0f);
++   nir_def *u_min =
++      nir_fsub(&top, u, nir_fmul(&top, half, nir_fadd(&top, nir_fabs(&top, ux), nir_fabs(&top, uy))));
++   nir_def *v_min =
++      nir_fsub(&top, v, nir_fmul(&top, half, nir_fadd(&top, nir_fabs(&top, vx), nir_fabs(&top, vy))));
++   nir_def *w_min =
++      nir_fsub(&top, w, nir_fmul(&top, half, nir_fadd(&top, nir_fabs(&top, wx), nir_fabs(&top, wy))));
++   nir_def *area =
++      nir_fabs(&top, nir_fsub(&top, nir_fmul(&top, ux, vy), nir_fmul(&top, uy, vx)));
++
++   nir_def *fully_covered =
++      nir_iand(&top,
++               nir_iand(&top, nir_fge(&top, u_min, zero), nir_fge(&top, v_min, zero)),
++               nir_iand(&top, nir_fge(&top, w_min, zero), nir_flt(&top, zero, area)));
++
++   nir_foreach_block(block, impl) {
++      nir_foreach_instr_safe(instr, block) {
++         if (instr->type != nir_instr_type_intrinsic)
++            continue;
++         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++         if (intr->intrinsic == nir_intrinsic_load_fully_covered) {
++            nir_def *res = intr->def.bit_size == 1
++                              ? fully_covered
++                              : nir_b2iN(&top, fully_covered, intr->def.bit_size);
++            nir_def_replace(&intr->def, res);
++         }
++      }
++   }
++
++   nir_progress(true, impl, nir_metadata_control_flow);
++   return true;
++}
++
++static bool
++tu_nir_lower_shared_atomic64(nir_shader *nir)
++{
++   bool has_atomic64 = false;
++   nir_foreach_function_impl(impl, nir) {
++      nir_foreach_block(block, impl) {
++         nir_foreach_instr(instr, block) {
++            if (instr->type != nir_instr_type_intrinsic)
++               continue;
++            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++            if ((intr->intrinsic == nir_intrinsic_shared_atomic ||
++                 intr->intrinsic == nir_intrinsic_shared_atomic_swap) &&
++                intr->def.bit_size == 64) {
++               has_atomic64 = true;
++               break;
++            }
++         }
++         if (has_atomic64)
++            break;
++      }
++      if (has_atomic64)
++         break;
++   }
++   if (!has_atomic64)
++      return false;
++
++   /* Reserve a striped 32-bit lock table at the end of shared memory. */
++   const uint32_t max_shared = 32768u;
++   uint32_t lock_base = align(nir->info.shared_size, 4u);
++   uint32_t num_locks = 16u;
++   while (num_locks > 1u && lock_base + num_locks * 4u > max_shared)
++      num_locks >>= 1;
++   if (lock_base + num_locks * 4u > max_shared)
++      return false;
++
++   nir->info.shared_size = lock_base + num_locks * 4u;
++
++   nir_function_impl *entry = nir_shader_get_entrypoint(nir);
++   nir_builder init_b = nir_builder_at(nir_before_impl(entry));
++   nir_push_if(&init_b,
++               nir_ieq_imm(&init_b, nir_load_local_invocation_index(&init_b), 0));
++   for (uint32_t i = 0; i < num_locks; i++) {
++      nir_store_shared(&init_b, nir_imm_int(&init_b, 0),
++                       nir_imm_int(&init_b, lock_base + i * 4u),
++                       .write_mask = 0x1, .align_mul = 4);
++   }
++   nir_pop_if(&init_b, NULL);
++   nir_barrier(&init_b, SCOPE_WORKGROUP, SCOPE_WORKGROUP,
++               NIR_MEMORY_ACQ_REL, nir_var_mem_shared);
++   nir_progress(true, entry, nir_metadata_none);
++
++   nir_foreach_function_impl(impl, nir) {
++      struct util_dynarray targets;
++      util_dynarray_init(&targets, NULL);
++      nir_foreach_block(block, impl) {
++         nir_foreach_instr(instr, block) {
++            if (instr->type != nir_instr_type_intrinsic)
++               continue;
++            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++            if ((intr->intrinsic == nir_intrinsic_shared_atomic ||
++                 intr->intrinsic == nir_intrinsic_shared_atomic_swap) &&
++                intr->def.bit_size == 64) {
++               util_dynarray_append(&targets, intr);
++            }
++         }
++      }
++      if (util_dynarray_num_elements(&targets, nir_intrinsic_instr *) == 0) {
++         util_dynarray_fini(&targets);
++         continue;
++      }
++
++      util_dynarray_foreach(&targets, nir_intrinsic_instr *, it) {
++         nir_intrinsic_instr *intr = *it;
++         nir_builder b = nir_builder_at(nir_before_instr(&intr->instr));
++         nir_atomic_op op = nir_intrinsic_atomic_op(intr);
++         uint32_t base = nir_intrinsic_base(intr);
++         nir_def *off = base ? nir_iadd_imm(&b, intr->src[0].ssa, base)
++                             : intr->src[0].ssa;
++         nir_def *off_hi = nir_iadd_imm(&b, off, 4u);
++         nir_def *val1 = intr->src[1].ssa;
++         nir_def *val2 = (intr->intrinsic == nir_intrinsic_shared_atomic_swap)
++                            ? intr->src[2].ssa
++                            : NULL;
++
++         nir_def *lock_idx =
++            nir_iand_imm(&b, nir_ushr_imm(&b, off, 3), num_locks - 1u);
++         nir_def *lock_off =
++            nir_iadd_imm(&b, nir_ishl_imm(&b, lock_idx, 2), lock_base);
++
++         /* Deadlock-free SIMT spinlock: no execution barrier inside loop,
++          * and every payload read/write goes through the 32-bit LDS atomic
++          * unit with explicit workgroup memory barriers.
++          */
++         nir_variable *done_var =
++            nir_local_variable_create(impl, glsl_bool_type(), "atom64_done");
++         nir_variable *res_var =
++            nir_local_variable_create(impl, glsl_uint64_t_type(), "atom64_res");
++         nir_store_var(&b, done_var, nir_imm_false(&b), 0x1);
++         nir_store_var(&b, res_var, nir_imm_int64(&b, 0), 0x1);
++
++         nir_loop *loop = nir_push_loop(&b);
++         {
++            nir_push_if(&b, nir_load_var(&b, done_var));
++            {
++               nir_jump(&b, nir_jump_break);
++            }
++            nir_pop_if(&b, NULL);
++
++            nir_def *prev_lock = nir_shared_atomic_swap(
++               &b, 32, lock_off, nir_imm_int(&b, 0), nir_imm_int(&b, 1),
++               .base = 0, .atomic_op = nir_atomic_op_cmpxchg);
++            nir_push_if(&b, nir_ieq_imm(&b, prev_lock, 0));
++            {
++               nir_scoped_memory_barrier(&b, SCOPE_WORKGROUP,
++                                         NIR_MEMORY_ACQUIRE,
++                                         nir_var_mem_shared);
++               nir_def *lo = nir_shared_atomic(
++                  &b, 32, off, nir_imm_int(&b, 0),
++                  .base = 0, .atomic_op = nir_atomic_op_ior);
++               nir_def *hi = nir_shared_atomic(
++                  &b, 32, off_hi, nir_imm_int(&b, 0),
++                  .base = 0, .atomic_op = nir_atomic_op_ior);
++               nir_def *cur = nir_pack_64_2x32_split(&b, lo, hi);
++               nir_def *next = cur;
++
++               switch (op) {
++               case nir_atomic_op_iadd:
++                  next = nir_iadd(&b, cur, val1);
++                  break;
++               case nir_atomic_op_imin:
++                  next = nir_imin(&b, cur, val1);
++                  break;
++               case nir_atomic_op_umin:
++                  next = nir_umin(&b, cur, val1);
++                  break;
++               case nir_atomic_op_imax:
++                  next = nir_imax(&b, cur, val1);
++                  break;
++               case nir_atomic_op_umax:
++                  next = nir_umax(&b, cur, val1);
++                  break;
++               case nir_atomic_op_iand:
++                  next = nir_iand(&b, cur, val1);
++                  break;
++               case nir_atomic_op_ior:
++                  next = nir_ior(&b, cur, val1);
++                  break;
++               case nir_atomic_op_ixor:
++                  next = nir_ixor(&b, cur, val1);
++                  break;
++               case nir_atomic_op_xchg:
++                  next = val1;
++                  break;
++               case nir_atomic_op_cmpxchg:
++                  next = nir_bcsel(&b, nir_ieq(&b, cur, val1), val2, cur);
++                  break;
++               default:
++                  UNREACHABLE("unsupported 64-bit shared atomic op");
++               }
++
++               nir_shared_atomic(&b, 32, off,
++                                 nir_unpack_64_2x32_split_x(&b, next),
++                                 .base = 0, .atomic_op = nir_atomic_op_xchg);
++               nir_shared_atomic(&b, 32, off_hi,
++                                 nir_unpack_64_2x32_split_y(&b, next),
++                                 .base = 0, .atomic_op = nir_atomic_op_xchg);
++               nir_scoped_memory_barrier(&b, SCOPE_WORKGROUP,
++                                         NIR_MEMORY_RELEASE,
++                                         nir_var_mem_shared);
++               nir_shared_atomic(&b, 32, lock_off, nir_imm_int(&b, 0),
++                                 .base = 0, .atomic_op = nir_atomic_op_xchg);
++
++               nir_store_var(&b, res_var, cur, 0x1);
++               nir_store_var(&b, done_var, nir_imm_true(&b), 0x1);
++            }
++            nir_pop_if(&b, NULL);
++         }
++         nir_pop_loop(&b, loop);
++
++         nir_def_replace(&intr->def, nir_load_var(&b, res_var));
++      }
++
++      util_dynarray_fini(&targets);
++      nir_progress(true, impl, nir_metadata_none);
++   }
++
++   nir_lower_vars_to_ssa(nir);
++   return true;
 +}
 +
 +static bool
@@ -25961,7 +26709,7 @@ index c383d49..fc330a0 100644
  static void
  tu_nir_lower_softfloat32(struct tu_device *dev, nir_shader *nir)
  {
-@@ -199,19 +670,34 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -199,19 +968,34 @@ tu_spirv_to_nir(struct tu_device *dev,
                  VkPipelineCreateFlags2KHR pipeline_flags,
                  const VkPipelineShaderStageCreateInfo *stage_info,
                  const struct tu_shader_key *key,
@@ -25998,7 +26746,7 @@ index c383d49..fc330a0 100644
     if (stage == MESA_SHADER_FRAGMENT) {
        bool progress = false;
        NIR_PASS(progress, nir, nir_lower_terminate_to_demote);
-@@ -228,6 +714,33 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -228,6 +1012,33 @@ tu_spirv_to_nir(struct tu_device *dev,
     nir->info.num_ubos = 0;
     nir->info.num_ssbos = 0;
  
@@ -26032,7 +26780,7 @@ index c383d49..fc330a0 100644
     if (dev->physical_device->compiler_options.compute_round_robin) {
        nir->info.occupancy_bounded_workgroup_fairness = true;
     }
-@@ -265,7 +778,16 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -265,7 +1076,16 @@ tu_spirv_to_nir(struct tu_device *dev,
     if (nir->info.ray_queries > 0) {
        NIR_PASS(_, nir, nir_opt_ray_queries);
        NIR_PASS(_, nir, nir_opt_ray_query_ranges);
@@ -26050,7 +26798,7 @@ index c383d49..fc330a0 100644
     }
  
     NIR_PASS(_, nir, nir_lower_var_copies);
-@@ -276,11 +798,29 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -276,11 +1096,31 @@ tu_spirv_to_nir(struct tu_device *dev,
     NIR_PASS(_, nir, nir_opt_combine_stores, nir_var_all);
  
     NIR_PASS(_, nir, nir_lower_system_values);
@@ -26068,6 +26816,8 @@ index c383d49..fc330a0 100644
 +      NIR_PASS(_, nir, nir_inline_sysval, nir_intrinsic_load_warp_max_id_arm, warps_per_core - 1);
 +   }
     NIR_PASS(_, nir, nir_lower_is_helper_invocation);
++   NIR_PASS(_, nir, tu_nir_lower_interlock);
++   NIR_PASS(_, nir, tu_nir_lower_fully_covered);
  
     if (key->lower_view_index_to_device_index)
        NIR_PASS(_, nir, nir_lower_view_index_to_device_index);
@@ -26080,7 +26830,7 @@ index c383d49..fc330a0 100644
     struct ir3_optimize_options optimize_options = {};
     ir3_optimize_loop(dev->compiler, &optimize_options, nir);
  
-@@ -294,6 +834,8 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -294,6 +1134,8 @@ tu_spirv_to_nir(struct tu_device *dev,
        tu_nir_lower_softfloat32(dev, nir);
     }
  
@@ -26089,7 +26839,7 @@ index c383d49..fc330a0 100644
     if (nir->info.bit_sizes_float & 64) {
        tu_nir_lower_softfloat64(dev, nir);
     }
-@@ -770,10 +1312,50 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+@@ -770,10 +1612,50 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
           const_allocs->consts[IR3_CONST_ALLOC_PUSH_CONSTS].offset_vec4);
        return true;
  
@@ -26140,7 +26890,7 @@ index c383d49..fc330a0 100644
     case nir_intrinsic_vulkan_resource_index:
        lower_vulkan_resource_index(dev, b, instr, shader, layout);
        return true;
-@@ -800,6 +1382,25 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+@@ -800,6 +1682,25 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
        lower_image_deref(dev, b, instr, shader, layout);
        return true;
  
@@ -26166,7 +26916,7 @@ index c383d49..fc330a0 100644
     case nir_intrinsic_load_frag_size_ir3:
     case nir_intrinsic_load_frag_offset_ir3:
     case nir_intrinsic_load_gmem_frag_scale_ir3:
-@@ -837,14 +1438,29 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+@@ -837,14 +1738,29 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
        return true;
     }
     case nir_intrinsic_load_frag_invocation_count:
@@ -26201,7 +26951,7 @@ index c383d49..fc330a0 100644
        nir_def *result =
           ir3_load_driver_ubo(b, 1, &shader->const_state.fdm_ubo,
                               offset - IR3_DP_FS_DYNAMIC);
-@@ -980,7 +1596,8 @@ lower_tex_immutable(struct tu_device *dev,
+@@ -980,7 +1896,8 @@ lower_tex_immutable(struct tu_device *dev,
                      nir_tex_instr *tex)
  {
     int deref_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
@@ -26211,7 +26961,7 @@ index c383d49..fc330a0 100644
     nir_deref_instr *deref = nir_src_as_deref(tex->src[deref_src_idx].src);
  
     nir_variable *var = nir_deref_instr_get_variable(deref);
-@@ -1058,6 +1675,30 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
+@@ -1058,6 +1975,30 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
                                           &descriptor_valid);
        nir_src_rewrite(&tex->src[sampler_src_idx].src, bindless);
        tex->src[sampler_src_idx].src_type = ref ? nir_tex_src_sampler_2_handle : nir_tex_src_sampler_handle;
@@ -26242,7 +26992,7 @@ index c383d49..fc330a0 100644
     }
  
     int tex_src_idx = nir_tex_instr_src_index(tex, ref ? nir_tex_src_texture_2_deref : nir_tex_src_texture_deref);
-@@ -1073,6 +1714,16 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
+@@ -1073,6 +2014,16 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
        /* for the input attachment case: */
        if (!nir_def_is_intrinsic(bindless))
           tex->src[tex_src_idx].src_type = nir_tex_src_texture_offset;
@@ -26259,7 +27009,7 @@ index c383d49..fc330a0 100644
     }
  
     if (dev->physical_device->compiler_options.enable_texel_buffer_emulation &&
-@@ -1128,25 +1779,30 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
+@@ -1128,25 +2079,30 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
     unsigned offset_range = 1;
     int offset_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset);
     int handle_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
@@ -26304,7 +27054,7 @@ index c383d49..fc330a0 100644
        }
     }
  
-@@ -1165,7 +1821,10 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
+@@ -1165,7 +2121,10 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
     else
        nir_tex_instr_add_src(tex, nir_tex_src_texture_offset, handle);
  
@@ -26316,7 +27066,7 @@ index c383d49..fc330a0 100644
     tex->texture_index = 0;
  
     return true;
-@@ -1524,6 +2183,12 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
+@@ -1524,6 +2483,12 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
      * To not rely on undefined behaviour, we will always allocate enough space
      * to upload driver params.
      */
@@ -26329,7 +27079,7 @@ index c383d49..fc330a0 100644
     if (shader->info.stage == MESA_SHADER_VERTEX) {
        uint32_t num_driver_params =
           ir3_nir_scan_driver_consts(dev->compiler, shader, ir3_key);
-@@ -1655,15 +2320,40 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
+@@ -1655,15 +2620,40 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
  
     ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_INLINE_UNIFORM_ADDRS, ldgk_consts, 1);
  
@@ -26376,7 +27126,7 @@ index c383d49..fc330a0 100644
        }
  
        if (!dev->compiler->info->props.load_shader_consts_via_preamble) {
-@@ -2177,6 +2867,8 @@ tu6_emit_xs(struct tu_crb &crb,
+@@ -2177,6 +3167,8 @@ tu6_emit_xs(struct tu_crb &crb,
           case MESA_SHADER_FRAGMENT:
              crb.add(A6XX_SP_PS_BASE());
              break;
@@ -26385,7 +27135,7 @@ index c383d49..fc330a0 100644
           case MESA_SHADER_COMPUTE:
              crb.add(A6XX_SP_CS_BASE());
              break;
-@@ -2306,6 +2998,8 @@ tu6_emit_xs(struct tu_crb &crb,
+@@ -2306,6 +3298,8 @@ tu6_emit_xs(struct tu_crb &crb,
  
        break;
  
@@ -26394,7 +27144,7 @@ index c383d49..fc330a0 100644
     case MESA_SHADER_COMPUTE:
        thrsz = device->physical_device->info->props.supports_double_threadsize
                   ? thrsz
-@@ -2445,7 +3139,7 @@ tu6_emit_xs_constants(
+@@ -2445,7 +3439,7 @@ tu6_emit_xs_constants(
  }
  
  template <chip CHIP>
@@ -26403,7 +27153,7 @@ index c383d49..fc330a0 100644
  tu6_emit_cs_config(struct tu_cs *cs,
                     const struct ir3_shader_variant *v,
                     const struct tu_pvtmem_config *pvtmem,
-@@ -2461,9 +3155,9 @@ tu6_emit_cs_config(struct tu_cs *cs,
+@@ -2461,9 +3455,9 @@ tu6_emit_cs_config(struct tu_cs *cs,
  
        tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
        tu6_emit_xs_config<CHIP>(crb, { .cs = v });
@@ -26415,7 +27165,7 @@ index c383d49..fc330a0 100644
  
     tu_crb crb = cs->crb(0);
  
-@@ -2514,7 +3208,8 @@ tu6_emit_cs_config(struct tu_cs *cs,
+@@ -2514,7 +3508,8 @@ tu6_emit_cs_config(struct tu_cs *cs,
                                    .threadsize = thrsz));
        }
     } else {
@@ -26425,7 +27175,7 @@ index c383d49..fc330a0 100644
  
        crb.add(A6XX_SP_CS_WIE_CNTL_0(.wgidconstid = work_group_id,
                                      .wgsizeconstid = regid(63, 0),
-@@ -2530,6 +3225,7 @@ tu6_emit_cs_config(struct tu_cs *cs,
+@@ -2530,6 +3525,7 @@ tu6_emit_cs_config(struct tu_cs *cs,
        crb.add(SP_CS_HYSTERESIS(CHIP, 0)); // Sometimes is 0x08000000
     }
  }
@@ -26433,7 +27183,7 @@ index c383d49..fc330a0 100644
  
  #define TU6_EMIT_VFD_DEST_MAX_DWORDS (MAX_VERTEX_ATTRIBS + 2)
  
-@@ -2813,6 +3509,35 @@ tu6_emit_fs_inputs(struct tu_cs *cs, const struct ir3_shader_variant *fs)
+@@ -2813,6 +3809,35 @@ tu6_emit_fs_inputs(struct tu_cs *cs, const struct ir3_shader_variant *fs)
                    .varying = fs && fs->total_in, .viewidloc = viewid_loc));
  }
  
@@ -26469,7 +27219,7 @@ index c383d49..fc330a0 100644
  template <chip CHIP>
  static void
  tu6_emit_fs_outputs(struct tu_cs *cs,
-@@ -3102,7 +3827,7 @@ tu6_emit_variant(struct tu_cs *cs,
+@@ -3102,7 +4127,7 @@ tu6_emit_variant(struct tu_cs *cs,
                   uint32_t view_mask,
                   uint64_t binary_iova)
  {
@@ -26478,7 +27228,7 @@ index c383d49..fc330a0 100644
        tu6_emit_cs_config<CHIP>(cs, xs, pvtmem_config, binary_iova);
        return;
     }
-@@ -3241,6 +3966,10 @@ tu_upload_shader(struct tu_device *dev,
+@@ -3241,6 +4266,10 @@ tu_upload_shader(struct tu_device *dev,
     const unsigned xs_size = 128;
     const unsigned vpc_size = 64 + (v->stream_output.num_outputs != 0 ? 256 : 0);
  
@@ -26489,7 +27239,7 @@ index c383d49..fc330a0 100644
     for (auto& variant : {v, binning, safe_const, safe_const_binning}) {
        if (variant) {
           size += xs_size + tu_xs_get_additional_cs_size_dwords(variant);
-@@ -3269,7 +3998,8 @@ tu_upload_shader(struct tu_device *dev,
+@@ -3269,7 +4298,8 @@ tu_upload_shader(struct tu_device *dev,
     /* Shader stages that don't expose private memory are not expected to benefit
      * as much from per-wave layout.
      */
@@ -26499,7 +27249,7 @@ index c383d49..fc330a0 100644
        perf_debug(dev, "falling back to per-fiber pvtmem layout");
  
     if (v->binning) {
-@@ -3303,9 +4033,22 @@ tu_upload_shader(struct tu_device *dev,
+@@ -3303,9 +4333,22 @@ tu_upload_shader(struct tu_device *dev,
     TU_RMV(cmd_buffer_suballoc_bo_create, dev, &shader->bo);
     tu_cs_init_suballoc(&shader->cs, dev, &shader->bo);
  
@@ -26522,7 +27272,7 @@ index c383d49..fc330a0 100644
     uint64_t safe_const_binning_iova = tu_upload_variant(&shader->cs, safe_const_binning);
  
     struct tu_cs sub_cs;
-@@ -3421,10 +4164,12 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
+@@ -3421,10 +4464,12 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
                                   &tu_shader_ops, obj_key_data, key_size);
  
     shader->const_state.fdm_ubo.idx = -1;
@@ -26535,7 +27285,7 @@ index c383d49..fc330a0 100644
  
     for (unsigned i = 0; i < MAX_SETS; i++)
        shader->dynamic_descriptor_sizes[i] = -1;
-@@ -3442,6 +4187,18 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
+@@ -3442,6 +4487,18 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
     io.u8(shader->active_desc_sets);
     io.boolean(shader->per_layer_viewport);
  
@@ -26554,7 +27304,7 @@ index c383d49..fc330a0 100644
     io.variant(shader->variant);
  
     uint8_t has_safe_const;
-@@ -3458,6 +4215,12 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
+@@ -3458,6 +4515,12 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
     case MESA_SHADER_FRAGMENT:
        io.bytes(&shader->fs, sizeof(shader->fs));
        break;
@@ -26567,7 +27317,7 @@ index c383d49..fc330a0 100644
     default:
        break;
     }
-@@ -3500,6 +4263,26 @@ tu_shader_deserialize(struct vk_pipeline_cache *cache,
+@@ -3500,6 +4563,26 @@ tu_shader_deserialize(struct vk_pipeline_cache *cache,
     return &shader->base;
  }
  
@@ -26594,7 +27344,7 @@ index c383d49..fc330a0 100644
  void
  tu_lower_nir(struct tu_device *dev,
               nir_shader *nir,
-@@ -3507,13 +4290,19 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3507,13 +4590,19 @@ tu_lower_nir(struct tu_device *dev,
               const struct ir3_shader_key *ir3_key,
               struct tu_shader_info *info)
  {
@@ -26615,7 +27365,7 @@ index c383d49..fc330a0 100644
  
     if (nir->info.stage == MESA_SHADER_FRAGMENT) {
        const nir_input_attachment_options att_options = {
-@@ -3555,7 +4344,7 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3555,7 +4644,7 @@ tu_lower_nir(struct tu_device *dev,
     NIR_PASS(_, nir, tu_nir_lower_fdm, &fdm_options);
  
     if (nir->info.stage != MESA_SHADER_FRAGMENT &&
@@ -26624,7 +27374,7 @@ index c383d49..fc330a0 100644
         !key->multiview_mask &&
         key->fdm_per_layer) {
        NIR_PASS(_, nir, tu_nir_lower_layered_fdm, &info->per_layer_viewport);
-@@ -3565,6 +4354,7 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3565,6 +4654,7 @@ tu_lower_nir(struct tu_device *dev,
      * dEQP-VK.memory_model.message_passing.ext.u32.coherent.fence_atomic.atomicwrite.device.payload_local.image.guard_local.buffer.vert
      */
  
@@ -26632,7 +27382,7 @@ index c383d49..fc330a0 100644
     NIR_PASS(_, nir, nir_opt_acquire_release_barriers, SCOPE_QUEUE_FAMILY);
  
     /* This needs to happen before multiview lowering which rewrites store
-@@ -3623,12 +4413,19 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3623,11 +4713,19 @@ tu_lower_nir(struct tu_device *dev,
     NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global,
              nir_address_format_64bit_global_32bit_offset);
  
@@ -26642,18 +27392,18 @@ index c383d49..fc330a0 100644
                 nir_var_mem_shared, shared_type_info);
        NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_shared,
                 nir_address_format_32bit_offset);
- 
++      NIR_PASS(_, nir, tu_nir_lower_shared_atomic64);
++
 +      if (mesa_shader_stage_is_mesh(nir->info.stage)) {
 +         NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
 +                  nir_var_mem_task_payload, shared_type_info);
 +         NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_task_payload,
 +                  nir_address_format_32bit_offset);
 +      }
-+
+ 
        if (nir->info.zero_initialize_shared_memory && nir->info.shared_size > 0) {
           const unsigned chunk_size = 16; /* max single store size */
-          /* Shared memory is allocated in 1024b chunks in HW, but the zero-init
-@@ -3641,8 +4438,17 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3641,8 +4739,17 @@ tu_lower_nir(struct tu_device *dev,
                    chunk_size);
        }
  
@@ -26672,7 +27422,7 @@ index c383d49..fc330a0 100644
        };
        NIR_PASS(_, nir, nir_lower_compute_system_values,
                 &compute_sysval_options);
-@@ -3675,12 +4481,421 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3675,12 +4782,421 @@ tu_lower_nir(struct tu_device *dev,
        NIR_PASS(_, nir, nir_lower_mem_access_bit_sizes, &options);
     }
  
@@ -27095,7 +27845,7 @@ index c383d49..fc330a0 100644
  VkResult
  tu_shader_create(struct tu_device *dev,
                   struct tu_shader **shader_out,
-@@ -3699,6 +4914,28 @@ tu_shader_create(struct tu_device *dev,
+@@ -3699,6 +5215,28 @@ tu_shader_create(struct tu_device *dev,
        return VK_ERROR_OUT_OF_HOST_MEMORY;
  
     shader->per_layer_viewport = info->per_layer_viewport;
@@ -27124,7 +27874,7 @@ index c383d49..fc330a0 100644
  
     if (nir->info.stage == MESA_SHADER_FRAGMENT &&
         key->fdm_per_layer) {
-@@ -3723,7 +4960,40 @@ tu_shader_create(struct tu_device *dev,
+@@ -3723,7 +5261,40 @@ tu_shader_create(struct tu_device *dev,
              key->read_only_input_attachments, key->dynamic_renderpass,
              &const_allocs);
  
@@ -27165,7 +27915,7 @@ index c383d49..fc330a0 100644
  
     struct ir3_shader_nir_options nir_options;
     init_ir3_nir_options(&nir_options, key);
-@@ -3733,6 +5003,18 @@ tu_shader_create(struct tu_device *dev,
+@@ -3733,6 +5304,18 @@ tu_shader_create(struct tu_device *dev,
     /* This has to happen after finalizing, so that we know the final bitsize
      * after vectorizing.
      */
@@ -27184,18 +27934,37 @@ index c383d49..fc330a0 100644
     NIR_PASS(_, nir, tu_nir_lower_ssbo_descriptor, dev);
  
     if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
-@@ -3820,6 +5102,10 @@ tu_shader_create(struct tu_device *dev,
+@@ -3761,6 +5344,13 @@ tu_shader_create(struct tu_device *dev,
+       .nir_options = nir_options,
+    };
+ 
++   bool fs_uses_interlock =
++      nir->info.stage == MESA_SHADER_FRAGMENT &&
++      (nir->info.fs.pixel_interlock_ordered ||
++       nir->info.fs.pixel_interlock_unordered ||
++       nir->info.fs.sample_interlock_ordered ||
++       nir->info.fs.sample_interlock_unordered);
++
+    struct ir3_shader *ir3_shader =
+       ir3_shader_from_nir(dev->compiler, nir, &options);
+ 
+@@ -3820,9 +5410,14 @@ tu_shader_create(struct tu_device *dev,
        const struct ir3_shader_variant *fs = shader->variant;
        shader->fs.sample_shading = fs->sample_shading;
        shader->fs.has_fdm = key->fragment_density_map;
 +      shader->fs.uses_fbfetch_output = fs->fs.uses_fbfetch_output;
 +      shader->fs.fbfetch_coherent = fs->fs.fbfetch_coherent;
++      shader->fs.uses_interlock = fs_uses_interlock;
 +      if (fs->fs.uses_fbfetch_output || fs->fs.fbfetch_coherent)
 +         shader->fs.reads_input_attachments = true;
        if (fs->has_kill || fs->writes_smask)
           shader->fs.lrz.status |= TU_LRZ_FORCE_DISABLE_WRITE;
-       if (fs->no_earlyz)
-@@ -3833,6 +5119,7 @@ tu_shader_create(struct tu_device *dev,
+-      if (fs->no_earlyz)
++      if (fs->no_earlyz || fs_uses_interlock)
+          shader->fs.lrz.status = TU_LRZ_FORCE_DISABLE_LRZ;
+       /* FDM isn't compatible with LRZ, because the LRZ image uses the original
+        * resolution and we would need to use the low resolution.
+@@ -3833,6 +5428,7 @@ tu_shader_create(struct tu_device *dev,
        if (key->fragment_density_map && dev->physical_device->info->chip < 7)
           shader->fs.lrz.status = TU_LRZ_FORCE_DISABLE_LRZ;
        if (!fs->fs.early_fragment_tests &&
@@ -27203,7 +27972,7 @@ index c383d49..fc330a0 100644
            (fs->no_earlyz || fs->writes_stencilref)) {
           shader->fs.lrz.force_late_z = true;
        }
-@@ -3866,16 +5153,18 @@ tu_link_shaders(struct tu_device *dev,
+@@ -3866,16 +5462,18 @@ tu_link_shaders(struct tu_device *dev,
                  nir_shader **shaders,
                  unsigned shaders_count)
  {
@@ -27224,7 +27993,7 @@ index c383d49..fc330a0 100644
  
     nir_opt_varyings_bulk(link_shaders, link_shaders_count, true, UINT32_MAX,
                           UINT32_MAX, link_opts, dev->compiler, NULL);
-@@ -3925,11 +5214,11 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3925,11 +5523,11 @@ tu_compile_shaders(struct tu_device *device,
                     VkPipelineCreationFeedback *stage_feedbacks)
  {
     struct ir3_shader_key ir3_key = {};
@@ -27238,7 +28007,7 @@ index c383d49..fc330a0 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        const VkPipelineShaderStageCreateInfo *stage_info = stage_infos[stage];
        if (!stage_info)
-@@ -3938,7 +5227,8 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3938,7 +5536,8 @@ tu_compile_shaders(struct tu_device *device,
        int64_t stage_start = os_time_get_nano();
  
        nir[stage] = tu_spirv_to_nir(device, mem_ctx, pipeline_flags,
@@ -27248,7 +28017,7 @@ index c383d49..fc330a0 100644
        if (!nir[stage]) {
           result = VK_ERROR_OUT_OF_HOST_MEMORY;
           goto fail;
-@@ -3958,7 +5248,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3958,7 +5557,7 @@ tu_compile_shaders(struct tu_device *device,
      */
     if (!device->physical_device->info->props.has_hw_multiview) {
        for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
@@ -27257,7 +28026,7 @@ index c383d49..fc330a0 100644
             stage = static_cast<mesa_shader_stage>(stage + 1)) {
           if (keys[stage].multiview_mask) {
              ir3_key.sw_multiview = true;
-@@ -3969,7 +5259,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3969,7 +5568,7 @@ tu_compile_shaders(struct tu_device *device,
  
     if (nir_initial_disasm) {
        for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
@@ -27266,7 +28035,7 @@ index c383d49..fc330a0 100644
             stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -3979,7 +5269,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3979,7 +5578,7 @@ tu_compile_shaders(struct tu_device *device,
        }
     }
  
@@ -27275,7 +28044,7 @@ index c383d49..fc330a0 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -3991,11 +5281,25 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3991,11 +5590,25 @@ tu_compile_shaders(struct tu_device *device,
        stage_feedbacks[stage].duration += os_time_get_nano() - stage_start;
     }
  
@@ -27303,7 +28072,7 @@ index c383d49..fc330a0 100644
           if (!nir[stage])
              continue;
  
-@@ -4031,7 +5335,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4031,7 +5644,7 @@ tu_compile_shaders(struct tu_device *device,
        ir3_key.tessellation = tu6_get_tessmode(tes);
     }
  
@@ -27312,7 +28081,7 @@ index c383d49..fc330a0 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -4053,19 +5357,47 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4053,19 +5666,47 @@ tu_compile_shaders(struct tu_device *device,
     if (nir[MESA_SHADER_TESS_CTRL] && !nir[MESA_SHADER_FRAGMENT])
        ir3_key.tcs_store_primid = true;
  
@@ -27362,7 +28131,7 @@ index c383d49..fc330a0 100644
                                  &info[stage],
                                  &ir3_key, shader_blake3, sizeof(shader_blake3),
                                  layout, !!nir_initial_disasm);
-@@ -4083,7 +5415,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4083,7 +5724,7 @@ tu_compile_shaders(struct tu_device *device,
  fail:
     ralloc_free(mem_ctx);
  
@@ -27371,7 +28140,7 @@ index c383d49..fc330a0 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (shaders[stage]) {
           tu_shader_destroy(device, shaders[stage]);
-@@ -4209,6 +5541,39 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
+@@ -4209,6 +5850,39 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
     return tu_upload_shader(dev, *shader);
  }
  
@@ -27411,7 +28180,7 @@ index c383d49..fc330a0 100644
  VkResult
  tu_init_empty_shaders(struct tu_device *dev)
  {
-@@ -4234,6 +5599,10 @@ tu_init_empty_shaders(struct tu_device *dev)
+@@ -4234,6 +5908,10 @@ tu_init_empty_shaders(struct tu_device *dev)
     if (result != VK_SUCCESS)
        goto out;
  
@@ -27422,7 +28191,7 @@ index c383d49..fc330a0 100644
     return VK_SUCCESS;
  
  out:
-@@ -4247,6 +5616,8 @@ out:
+@@ -4247,6 +5925,8 @@ out:
        vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs->base);
     if (dev->empty_fs_fdm)
        vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs_fdm->base);
@@ -27431,7 +28200,7 @@ index c383d49..fc330a0 100644
     return result;
  }
  
-@@ -4258,6 +5629,7 @@ tu_destroy_empty_shaders(struct tu_device *dev)
+@@ -4258,6 +5938,7 @@ tu_destroy_empty_shaders(struct tu_device *dev)
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_gs->base);
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs->base);
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs_fdm->base);
@@ -27439,7 +28208,7 @@ index c383d49..fc330a0 100644
  }
  
  void
-@@ -4274,6 +5646,8 @@ tu_shader_destroy(struct tu_device *dev,
+@@ -4274,6 +5955,8 @@ tu_shader_destroy(struct tu_device *dev,
     if (shader->pvtmem_bo)
        tu_bo_finish(dev, shader->pvtmem_bo);
  
@@ -27449,7 +28218,7 @@ index c383d49..fc330a0 100644
        ralloc_free(const_cast<struct ir3_shader_variant *>(shader->variant));
     if (shader->safe_const_variant)
 diff --git a/src/freedreno/vulkan/tu_shader.h b/src/freedreno/vulkan/tu_shader.h
-index 168dba6..21df3f4 100644
+index 168dba6..2b230c8 100644
 --- a/src/freedreno/vulkan/tu_shader.h
 +++ b/src/freedreno/vulkan/tu_shader.h
 @@ -12,6 +12,8 @@
@@ -27499,16 +28268,17 @@ index 168dba6..21df3f4 100644
  
     struct tu_const_state const_state;
     uint32_t view_mask;
-@@ -108,6 +127,8 @@ struct tu_shader
+@@ -108,6 +127,9 @@ struct tu_shader
  
           uint16_t dynamic_input_attachments_used;
           bool reads_input_attachments;
 +         bool uses_fbfetch_output;
 +         bool fbfetch_coherent;
++         bool uses_interlock;
  
           struct {
              uint32_t status;
-@@ -124,6 +145,48 @@ struct tu_shader
+@@ -124,6 +146,48 @@ struct tu_shader
            */
           bool read_only_input_attachments;
        } fs;
@@ -27557,7 +28327,7 @@ index 168dba6..21df3f4 100644
     };
  };
  
-@@ -139,13 +202,35 @@ struct tu_shader_key {
+@@ -139,13 +203,35 @@ struct tu_shader_key {
     bool dynamic_renderpass : 1;
     bool robust_storage_access2 : 1;
     bool robust_uniform_access2 : 1;
@@ -27594,7 +28364,7 @@ index 168dba6..21df3f4 100644
     /* Shader version to force recompilation when TU_BUILD_ID_OVERRIDE is used. */
     uint8_t version;
  };
-@@ -153,8 +238,13 @@ struct tu_shader_key {
+@@ -153,8 +239,13 @@ struct tu_shader_key {
  /* Information needed for tu_shader creation that is gathered during NIR
   * lowering.
   */
@@ -27608,7 +28378,7 @@ index 168dba6..21df3f4 100644
  };
  
  extern const struct vk_pipeline_cache_object_ops tu_shader_ops;
-@@ -172,19 +262,121 @@ tu_nir_lower_multiview_sw_vs(nir_shader *nir);
+@@ -172,19 +263,121 @@ tu_nir_lower_multiview_sw_vs(nir_shader *nir);
  bool
  tu_nir_lower_multiview_sw_fs(nir_shader *nir);
  
@@ -27731,7 +28501,7 @@ index 168dba6..21df3f4 100644
  
  template <chip CHIP>
  void
-@@ -222,6 +414,11 @@ template <chip CHIP>
+@@ -222,6 +415,11 @@ template <chip CHIP>
  void
  tu6_emit_fs(struct tu_cs *cs, const struct ir3_shader_variant *fs);
  
