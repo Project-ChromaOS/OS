@@ -2,7 +2,7 @@
 
 Name:           chromaos-desktop-config
 Version:        45
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Tablet Wayland, Adreno Turnip, zram, and Wi-Fi defaults for ChromaOS
 License:        LicenseRef-MITNC-1.0
 URL:            https://code002.xyz
@@ -32,6 +32,8 @@ Source19:       chromaos-binderfs-guard
 Source20:       chromaos-mirror
 Source21:       chromaos-setup-flathub
 Source22:       chromaos-flatpak-flathub.service
+Source23:       99-chromaos-im.sh
+Source24:       zz-chromaos-kde-im.sh
 
 %description
 Desktop ergonomics and hardware tuning defaults for ChromaOS on high-DPI
@@ -63,6 +65,8 @@ install -Dpm 0755 %{SOURCE19} %{buildroot}%{_prefix}/lib/systemd/system-generato
 install -Dpm 0755 %{SOURCE20} %{buildroot}%{_bindir}/chromaos-mirror
 install -Dpm 0755 %{SOURCE21} %{buildroot}%{_libexecdir}/chromaos/chromaos-setup-flathub
 install -Dpm 0644 %{SOURCE22} %{buildroot}%{_unitdir}/chromaos-flatpak-flathub.service
+install -Dpm 0755 %{SOURCE23} %{buildroot}%{_sysconfdir}/xdg/plasma-workspace/env/99-chromaos-im.sh
+install -Dpm 0644 %{SOURCE24} %{buildroot}%{_sysconfdir}/profile.d/zz-chromaos-kde-im.sh
 
 %post
 %systemd_post chromaos-flatpak-flathub.service
@@ -101,6 +105,8 @@ fi
 %{_bindir}/chromaos-mirror
 %{_libexecdir}/chromaos/chromaos-setup-flathub
 %{_unitdir}/chromaos-flatpak-flathub.service
+%config(noreplace) %{_sysconfdir}/xdg/plasma-workspace/env/99-chromaos-im.sh
+%config(noreplace) %{_sysconfdir}/profile.d/zz-chromaos-kde-im.sh
 %dir %{_sharedstatedir}/flatpak
 %dir %{_sharedstatedir}/flatpak/overrides
 %config(noreplace) %{_sharedstatedir}/flatpak/overrides/global

@@ -73,6 +73,8 @@ class TestFedoraBuilder(unittest.TestCase):
             "chromaos-mirror",
             "chromaos-setup-flathub",
             "chromaos-flatpak-flathub.service",
+            "99-chromaos-im.sh",
+            "zz-chromaos-kde-im.sh",
         ):
             p = dc / name
             self.assertTrue(p.is_file(), f"Missing desktop-config source: {p}")

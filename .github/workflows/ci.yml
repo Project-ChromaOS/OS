@@ -21,6 +21,7 @@ jobs:
         run: |
           bash -n build.sh initramfs/build_initrd.sh infra/vps/setup-debian13-repo.sh
           sh -n rpm/sources/chromaos-firstboot/chromaos-firstboot-launch
+          sh -n rpm/sources/desktop-config/99-chromaos-im.sh rpm/sources/desktop-config/zz-chromaos-kde-im.sh
           for f in rpm/sources/device-xiaomi-piano/piano-*; do
             [ -f "$f" ] && case "$f" in *.service) ;; *) sh -n "$f" ;; esac
           done
