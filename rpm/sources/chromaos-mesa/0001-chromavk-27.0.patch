@@ -267,20 +267,21 @@ index c65aada..c338340 100644
   * number of bits given in `count'.  Any bits shifted off are lost.  The value
   * of `count' can be arbitrarily large; in particular, if `count' is greater
 diff --git a/src/compiler/nir/nir.c b/src/compiler/nir/nir.c
-index 335734e..83c3859 100644
+index 335734e..0aa52cf 100644
 --- a/src/compiler/nir/nir.c
 +++ b/src/compiler/nir/nir.c
-@@ -3050,6 +3050,9 @@ nir_instr_can_change_active_invocations(nir_instr *instr)
+@@ -3050,6 +3050,10 @@ nir_instr_can_change_active_invocations(nir_instr *instr)
        return true;
     case nir_intrinsic_trace_ray:
     case nir_intrinsic_execute_callable:
 +   case nir_intrinsic_ho_trace_ray_op:
++   case nir_intrinsic_ho_trace_ray_call:
 +   case nir_intrinsic_ho_execute_shader_op:
 +   case nir_intrinsic_ho_execute_shader:
     case nir_intrinsic_report_ray_intersection:
        /* These are allowed to completely change the set of active invocations. */
        return true;
-@@ -3062,11 +3065,17 @@ nir_src *
+@@ -3062,11 +3066,19 @@ nir_src *
  nir_get_shader_call_payload_src(nir_intrinsic_instr *call)
  {
     switch (call->intrinsic) {
@@ -289,6 +290,8 @@ index 335734e..83c3859 100644
     case nir_intrinsic_trace_ray:
     case nir_intrinsic_rt_trace_ray:
 +   case nir_intrinsic_ho_trace_ray:
++   case nir_intrinsic_ho_trace_ray_call:
++   case nir_intrinsic_rt_ho_trace_ray:
        return &call->src[10];
     case nir_intrinsic_execute_callable:
     case nir_intrinsic_rt_execute_callable:
@@ -416,7 +419,7 @@ index 7cfd9db..325a061 100644
     case nir_intrinsic_ballot_bit_count_inclusive:
     case nir_intrinsic_write_invocation_amd:
 diff --git a/src/compiler/nir/nir_intrinsics.py b/src/compiler/nir/nir_intrinsics.py
-index be7d160..1084734 100644
+index be7d160..95c9dbc 100644
 --- a/src/compiler/nir/nir_intrinsics.py
 +++ b/src/compiler/nir/nir_intrinsics.py
 @@ -655,6 +655,16 @@ intrinsic("inclusive_scan", src_comp=[0], dest_comp=0, bit_sizes=src0,
@@ -436,7 +439,7 @@ index be7d160..1084734 100644
  # AMD shader ballot operations
  intrinsic("quad_swizzle_amd", src_comp=[0], dest_comp=0, bit_sizes=src0,
            indices=[SWIZZLE_MASK, FETCH_INACTIVE],
-@@ -790,6 +800,31 @@ intrinsic("rt_execute_callable", src_comp=[1, -1], indices=[CALL_IDX,STACK_SIZE]
+@@ -790,6 +800,35 @@ intrinsic("rt_execute_callable", src_comp=[1, -1], indices=[CALL_IDX,STACK_SIZE]
  intrinsic("rt_trace_ray", src_comp=[-1, 1, 1, 1, 1, 1, 3, 1, 3, 1, -1],
            indices=[CALL_IDX, STACK_SIZE])
  
@@ -456,6 +459,10 @@ index be7d160..1084734 100644
 +# Turnip SER lowering intrinsics (consumed by tu_pipeline_rt)
 +intrinsic("ho_trace_ray", src_comp=[-1, 1, 1, 1, 1, 1, 3, 1, 3, 1, -1],
 +          dest_comp=16, bit_sizes=[32])
++intrinsic("ho_trace_ray_call", src_comp=[-1, 1, 1, 1, 1, 1, 3, 1, 3, 1, -1])
++intrinsic("rt_ho_trace_ray", src_comp=[-1, 1, 1, 1, 1, 1, 3, 1, 3, 1, -1],
++          indices=[CALL_IDX, STACK_SIZE])
++intrinsic("ho_load_trace_result", dest_comp=16, bit_sizes=[32])
 +intrinsic("ho_load_trace_attribs", src_comp=[16], dest_comp=8, bit_sizes=[32],
 +          flags=[CAN_ELIMINATE])
 +intrinsic("ho_shader_record_handle", src_comp=[1, 1], dest_comp=2, bit_sizes=[32],
@@ -468,7 +475,7 @@ index be7d160..1084734 100644
  
  # Atomic counters
  #
-@@ -1680,6 +1715,8 @@ system_value("subgroup_id_shift_ir3", 1)
+@@ -1680,6 +1719,8 @@ system_value("subgroup_id_shift_ir3", 1)
  intrinsic("load_frag_coord_unscaled_ir3", dest_comp=4,
            flags=[CAN_ELIMINATE, CAN_REORDER], bit_sizes=[32])
  system_value("alpha_to_coverage_enable_ir3", 1)
@@ -493,20 +500,21 @@ index 61fa02d..63ea3ca 100644
        name = "__fsat64";
        mangled_name = "__fsat64(u641;";
 diff --git a/src/compiler/nir/nir_lower_shader_calls.c b/src/compiler/nir/nir_lower_shader_calls.c
-index a626491..12aadf0 100644
+index a626491..a9f3996 100644
 --- a/src/compiler/nir/nir_lower_shader_calls.c
 +++ b/src/compiler/nir/nir_lower_shader_calls.c
-@@ -69,7 +69,8 @@ instr_is_shader_call(nir_instr *instr)
+@@ -69,7 +69,9 @@ instr_is_shader_call(nir_instr *instr)
     nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
     return intrin->intrinsic == nir_intrinsic_trace_ray ||
            intrin->intrinsic == nir_intrinsic_report_ray_intersection ||
 -          intrin->intrinsic == nir_intrinsic_execute_callable;
 +          intrin->intrinsic == nir_intrinsic_execute_callable ||
-+          intrin->intrinsic == nir_intrinsic_ho_execute_shader;
++          intrin->intrinsic == nir_intrinsic_ho_execute_shader ||
++          intrin->intrinsic == nir_intrinsic_ho_trace_ray_call;
  }
  
  static bool
-@@ -647,6 +648,11 @@ spill_ssa_defs_and_lower_shader_calls(nir_shader *shader, uint32_t num_calls,
+@@ -647,6 +649,22 @@ spill_ssa_defs_and_lower_shader_calls(nir_shader *shader, uint32_t num_calls,
              break;
           }
  
@@ -515,10 +523,21 @@ index a626491..12aadf0 100644
 +            break;
 +         }
 +
++         case nir_intrinsic_ho_trace_ray_call: {
++            nir_rt_ho_trace_ray(b, call->src[0].ssa, call->src[1].ssa,
++                                call->src[2].ssa, call->src[3].ssa,
++                                call->src[4].ssa, call->src[5].ssa,
++                                call->src[6].ssa, call->src[7].ssa,
++                                call->src[8].ssa, call->src[9].ssa,
++                                call->src[10].ssa,
++                                .call_idx = call_idx, .stack_size = offset);
++            break;
++         }
++
           default:
              UNREACHABLE("Invalid shader call instruction");
           }
-@@ -1475,8 +1481,11 @@ nir_opt_trim_stack_values(nir_shader *shader)
+@@ -1475,8 +1493,11 @@ nir_opt_trim_stack_values(nir_shader *shader)
           if (read_mask == 0)
              continue;
  
@@ -532,9 +551,11 @@ index a626491..12aadf0 100644
              _mesa_hash_table_u64_remove(value_id_to_mask, value_id);
              continue;
           }
-@@ -1673,6 +1682,7 @@ nir_opt_sort_and_pack_stack(nir_shader *shader,
+@@ -1672,7 +1693,9 @@ nir_opt_sort_and_pack_stack(nir_shader *shader,
+             }
  
              case nir_intrinsic_rt_trace_ray:
++            case nir_intrinsic_rt_ho_trace_ray:
              case nir_intrinsic_rt_execute_callable:
 +            case nir_intrinsic_rt_ho_execute_shader:
              case nir_intrinsic_rt_resume:
@@ -789,10 +810,10 @@ index 98ef499..1da60cf 100644
        break;
  
 diff --git a/src/compiler/nir/nir_opt_combine_stores.c b/src/compiler/nir/nir_opt_combine_stores.c
-index 444cb24..75700a2 100644
+index 444cb24..320f173 100644
 --- a/src/compiler/nir/nir_opt_combine_stores.c
 +++ b/src/compiler/nir/nir_opt_combine_stores.c
-@@ -371,7 +371,12 @@ combine_stores_block(struct combine_stores_state *state, nir_block *block)
+@@ -371,7 +371,14 @@ combine_stores_block(struct combine_stores_state *state, nir_block *block)
        case nir_intrinsic_trace_ray:
        case nir_intrinsic_execute_callable:
        case nir_intrinsic_rt_trace_ray:
@@ -801,16 +822,18 @@ index 444cb24..75700a2 100644
 +      case nir_intrinsic_ho_trace_ray_op:
 +      case nir_intrinsic_ho_execute_shader_op:
 +      case nir_intrinsic_ho_trace_ray:
++      case nir_intrinsic_ho_trace_ray_call:
++      case nir_intrinsic_rt_ho_trace_ray:
 +      case nir_intrinsic_ho_execute_shader:
 +      case nir_intrinsic_rt_ho_execute_shader: {
           nir_deref_instr *payload =
              nir_src_as_deref(*nir_get_shader_call_payload_src(intrin));
           combine_stores_with_deref(state, payload);
 diff --git a/src/compiler/nir/nir_opt_copy_prop_vars.c b/src/compiler/nir/nir_opt_copy_prop_vars.c
-index 85ee3bf..9befa2c 100644
+index 85ee3bf..7dd12a7 100644
 --- a/src/compiler/nir/nir_opt_copy_prop_vars.c
 +++ b/src/compiler/nir/nir_opt_copy_prop_vars.c
-@@ -204,7 +204,12 @@ gather_vars_written(struct copy_prop_var_state *state,
+@@ -204,7 +204,14 @@ gather_vars_written(struct copy_prop_var_state *state,
           case nir_intrinsic_trace_ray:
           case nir_intrinsic_execute_callable:
           case nir_intrinsic_rt_trace_ray:
@@ -819,12 +842,14 @@ index 85ee3bf..9befa2c 100644
 +         case nir_intrinsic_ho_trace_ray_op:
 +         case nir_intrinsic_ho_execute_shader_op:
 +         case nir_intrinsic_ho_trace_ray:
++         case nir_intrinsic_ho_trace_ray_call:
++         case nir_intrinsic_rt_ho_trace_ray:
 +         case nir_intrinsic_ho_execute_shader:
 +         case nir_intrinsic_rt_ho_execute_shader: {
              nir_deref_instr *payload =
                 nir_src_as_deref(*nir_get_shader_call_payload_src(intrin));
  
-@@ -242,6 +247,10 @@ gather_vars_written(struct copy_prop_var_state *state,
+@@ -242,6 +249,10 @@ gather_vars_written(struct copy_prop_var_state *state,
              written->modes |= nir_src_as_deref(intrin->src[0])->modes;
              break;
  
@@ -835,7 +860,7 @@ index 85ee3bf..9befa2c 100644
           case nir_intrinsic_deref_atomic:
           case nir_intrinsic_deref_atomic_swap:
           case nir_intrinsic_store_deref:
-@@ -1437,7 +1446,12 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
+@@ -1437,7 +1448,14 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
        case nir_intrinsic_trace_ray:
        case nir_intrinsic_execute_callable:
        case nir_intrinsic_rt_trace_ray:
@@ -844,12 +869,14 @@ index 85ee3bf..9befa2c 100644
 +      case nir_intrinsic_ho_trace_ray_op:
 +      case nir_intrinsic_ho_execute_shader_op:
 +      case nir_intrinsic_ho_trace_ray:
++      case nir_intrinsic_ho_trace_ray_call:
++      case nir_intrinsic_rt_ho_trace_ray:
 +      case nir_intrinsic_ho_execute_shader:
 +      case nir_intrinsic_rt_ho_execute_shader: {
           if (debug)
              dump_instr(instr);
  
-@@ -1461,6 +1475,15 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
+@@ -1461,6 +1479,15 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
           kill_aliases(state, copies, &dst, full_mask);
           break;
  
@@ -866,7 +893,7 @@ index 85ee3bf..9befa2c 100644
           if (debug)
              dump_instr(instr);
 diff --git a/src/compiler/nir/nir_opt_dead_write_vars.c b/src/compiler/nir/nir_opt_dead_write_vars.c
-index 1c54818..8e9f879 100644
+index 1c54818..2770aa9 100644
 --- a/src/compiler/nir/nir_opt_dead_write_vars.c
 +++ b/src/compiler/nir/nir_opt_dead_write_vars.c
 @@ -213,7 +213,10 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
@@ -881,13 +908,15 @@ index 1c54818..8e9f879 100644
           /* Mark payload as it can be used by the callee */
           nir_deref_instr *src = nir_src_as_deref(intrin->src[1]);
           clear_unused_for_read(unused_writes, src);
-@@ -221,13 +224,32 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
+@@ -221,13 +224,34 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
        }
  
        case nir_intrinsic_trace_ray:
 -      case nir_intrinsic_rt_trace_ray: {
 +      case nir_intrinsic_rt_trace_ray:
-+      case nir_intrinsic_ho_trace_ray: {
++      case nir_intrinsic_ho_trace_ray:
++      case nir_intrinsic_ho_trace_ray_call:
++      case nir_intrinsic_rt_ho_trace_ray: {
           /* Mark payload as it can be used by the callees */
           nir_deref_instr *src = nir_src_as_deref(intrin->src[10]);
           clear_unused_for_read(unused_writes, src);
@@ -4040,6 +4069,493 @@ index 2f1269b..2575120 100644
  
        if (fs->inputs[j].slot == VARYING_SLOT_PRIMITIVE_ID) {
           l->primid_loc = fs->inputs[j].inloc;
+diff --git a/src/freedreno/vulkan/bvh/compress_leaves.comp b/src/freedreno/vulkan/bvh/compress_leaves.comp
+new file mode 100644
+index 0000000..f8c24c4
+--- /dev/null
++++ b/src/freedreno/vulkan/bvh/compress_leaves.comp
+@@ -0,0 +1,481 @@
++/*
++ * Copyright © 2026 ChromaOS Project
++ *
++ * Clean-room post-encode pass that merges compatible 1-triangle BLAS leaf
++ * children inside each tu_internal_node into hardware 2/3/4-triangle
++ * compressed leaf nodes (64 bytes each, lossless ordered-u32 vertex deltas).
++ *
++ * Designed for low register pressure (single emit site, no polling loops,
++ * race-free per internal node).
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#version 460
++
++layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
++
++#include "tu_bvh_defines.h"
++#define VK_USED_BUILD_FLAGS (0)
++#include "vk_bvh_helpers.h"
++
++layout(push_constant) uniform CONSTS {
++   tu_compress_leaves_args args;
++};
++
++uint32_t float_to_ordered_u32(float f)
++{
++   uint32_t b = floatBitsToUint(f);
++   return ((b & 0x80000000u) != 0u) ? (~b) : (b | 0x80000000u);
++}
++
++uint32_t vertex_delta_code(uint32_t d)
++{
++   if (d == 0u)
++      return 0u;
++   int msb = (int(d) < 0) ? findMSB(~d) : findMSB(d);
++   int bits = msb + 2;
++   if (bits <= 16)
++      return 1u;
++   if (bits <= 20)
++      return 2u;
++   if (bits <= 24)
++      return 3u;
++   return 4u;
++}
++
++uint32_t code_to_bits(uint32_t code)
++{
++   if (code == 0u) return 0u;
++   if (code == 1u) return 16u;
++   if (code == 2u) return 20u;
++   return 24u;
++}
++
++uint32_t prim_delta_code(uint32_t d)
++{
++   if (d == 1u)
++      return 0u;
++   int msb = (int(d) < 0) ? findMSB(~d) : findMSB(d);
++   int bits = msb + 2;
++   if (bits <= 8)
++      return 1u;
++   if (bits <= 16)
++      return 2u;
++   if (bits <= 24)
++      return 3u;
++   return 4u;
++}
++
++void bs_put(inout uint32_t words[16], uint32_t bit_pos, uint32_t val, uint32_t nbits)
++{
++   if (nbits == 0u)
++      return;
++   uint32_t mask = (nbits >= 32u) ? 0xffffffffu : ((1u << nbits) - 1u);
++   uint32_t v = val & mask;
++   uint32_t wi = bit_pos >> 5u;
++   uint32_t bi = bit_pos & 31u;
++   words[wi] |= (v << bi);
++   if (bi + nbits > 32u)
++      words[wi + 1u] |= (v >> (32u - bi));
++}
++
++void get_ref_pair(uint32_t t, uint32_t k, out uint32_t r0, out uint32_t r1, out bool has_r1)
++{
++   uint32_t idx = t * 3u;
++   if (t == 0u) {
++      r0 = 0u;
++      r1 = 1u;
++      has_r1 = (k == 2u);
++      return;
++   }
++   if (k == 0u) {
++      r0 = idx - 2u;
++      r1 = (t == 1u) ? 0u : (idx - 4u);
++      has_r1 = true;
++   } else if (k == 1u) {
++      r0 = idx - 1u;
++      r1 = idx - 3u;
++      has_r1 = true;
++   } else {
++      r0 = idx;
++      r1 = idx - 2u;
++      has_r1 = true;
++   }
++}
++
++void rotate_tri_u32(uvec3 src[3], uint32_t r, out uvec3 dst[3])
++{
++   if (r == 0u) {
++      dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2];
++   } else if (r == 1u) {
++      dst[0] = src[1]; dst[1] = src[2]; dst[2] = src[0];
++   } else if (r == 2u) {
++      dst[0] = src[2]; dst[1] = src[0]; dst[2] = src[1];
++   } else {
++      dst[0] = src[0]; dst[1] = src[2]; dst[2] = src[1];
++   }
++}
++
++bool vec3_eq(uvec3 a, uvec3 b)
++{
++   return a.x == b.x && a.y == b.y && a.z == b.z;
++}
++
++uint32_t count_shared_verts(uvec3 a[3], uvec3 b[3])
++{
++   uint32_t sc = 0u;
++   for (uint32_t i = 0u; i < 3u; ++i)
++      for (uint32_t j = 0u; j < 3u; ++j)
++         if (vec3_eq(a[i], b[j])) { sc++; break; }
++   return sc;
++}
++
++bool pack_group_to_node(uint32_t base_child, uint32_t slots[4], uint32_t n,
++                        bool write_out, uint64_t dst_addr)
++{
++   uvec3 tris[4][3];
++   uint32_t pids[4];
++   uint32_t geom_id = 0u;
++   bool nonopaque = false;
++
++   for (uint32_t i = 0u; i < n; ++i) {
++      uint64_t addr = args.output_bvh + uint64_t(base_child + slots[i]) * AS_NODE_SIZE;
++      tu_leaf_node lf = DEREF(REF(tu_leaf_node)(addr));
++      uint32_t gid = lf.geometry_id;
++      bool nop = (lf.type_flags & TU_NODE_TYPE_NONOPAQUE) != 0u;
++      if (i == 0u) {
++         geom_id = gid;
++         nonopaque = nop;
++      } else if (gid != geom_id || nop != nonopaque) {
++         return false;
++      }
++      pids[i] = lf.id & 0x00ffffffu;
++      for (uint32_t v = 0u; v < 3u; ++v) {
++         tris[i][v] = uvec3(float_to_ordered_u32(lf.coords[v][0]),
++                            float_to_ordered_u32(lf.coords[v][1]),
++                            float_to_ordered_u32(lf.coords[v][2]));
++      }
++   }
++
++   /* Order triangles by ascending primitive ID for compact prim_id deltas. */
++   for (uint32_t i = 1u; i < n; ++i) {
++      uint32_t kp = pids[i];
++      uvec3 kv0 = tris[i][0], kv1 = tris[i][1], kv2 = tris[i][2];
++      uint32_t j = i;
++      while (j > 0u && pids[j - 1u] > kp) {
++         pids[j] = pids[j - 1u];
++         tris[j][0] = tris[j - 1u][0];
++         tris[j][1] = tris[j - 1u][1];
++         tris[j][2] = tris[j - 1u][2];
++         j--;
++      }
++      pids[j] = kp;
++      tris[j][0] = kv0;
++      tris[j][1] = kv1;
++      tris[j][2] = kv2;
++   }
++
++   uint32_t budget = ((n == 2u) ? 41u : ((n == 3u) ? 37u : 33u)) * 8u;
++   uint32_t p_codes = 0u;
++   uint32_t prim_bytes = 0u;
++   for (uint32_t i = 1u; i < n; ++i) {
++      uint32_t c = prim_delta_code(pids[i] - pids[0]);
++      if (c > 3u)
++         return false;
++      p_codes |= (c << (2u * (i - 1u)));
++      prim_bytes += c;
++   }
++   uint32_t prim_bits = prim_bytes * 8u;
++   if (prim_bits > budget)
++      return false;
++
++   /* Greedy vertex rotation matching shared vertices into HW predictor slots. */
++   uint32_t rots[4] = {0u, 0u, 0u, 0u};
++   uvec3 rverts[12];
++   int best_s0 = -1;
++   uint32_t best_r0 = 0u;
++   for (uint32_t r0 = 0u; r0 < 4u; ++r0) {
++      uvec3 rt[3];
++      rotate_tri_u32(tris[0], r0, rt);
++      int sc = 0;
++      for (uint32_t k = 0u; k < 3u; ++k) {
++         if (vec3_eq(rt[0], tris[1][k])) sc += 3;
++         if (vec3_eq(rt[2], tris[1][k])) sc += 3;
++         if (vec3_eq(rt[1], tris[1][k])) sc += 1;
++      }
++      if (sc > best_s0) { best_s0 = sc; best_r0 = r0; }
++   }
++   rots[0] = best_r0;
++   {
++      uvec3 rt0[3];
++      rotate_tri_u32(tris[0], best_r0, rt0);
++      rverts[0] = rt0[0]; rverts[1] = rt0[1]; rverts[2] = rt0[2];
++   }
++   for (uint32_t t = 1u; t < n; ++t) {
++      int best_s = -1;
++      uint32_t best_r = 0u;
++      for (uint32_t r = 0u; r < 4u; ++r) {
++         uvec3 rt[3];
++         rotate_tri_u32(tris[t], r, rt);
++         uint32_t p0, p1;
++         bool hp;
++         int sc = 0;
++         get_ref_pair(t, 0u, p0, p1, hp);
++         if (vec3_eq(rt[0], rverts[p0]) || (hp && vec3_eq(rt[0], rverts[p1]))) sc += 4;
++         get_ref_pair(t, 1u, p0, p1, hp);
++         if (vec3_eq(rt[1], rverts[p0]) || (hp && vec3_eq(rt[1], rverts[p1]))) sc += 4;
++         get_ref_pair(t, 2u, p0, p1, hp);
++         if (vec3_eq(rt[2], rverts[p0]) || (hp && vec3_eq(rt[2], rverts[p1]))) sc += 4;
++         if (sc > best_s) { best_s = sc; best_r = r; }
++      }
++      rots[t] = best_r;
++      uvec3 rtt[3];
++      rotate_tri_u32(tris[t], best_r, rtt);
++      rverts[t * 3u + 0u] = rtt[0];
++      rverts[t * 3u + 1u] = rtt[1];
++      rverts[t * 3u + 2u] = rtt[2];
++   }
++
++   /* Measure total XY and Z bits first (early out on first >24b delta or budget). */
++   uint32_t total_xy = 0u;
++   uint32_t total_z = 0u;
++   for (uint32_t a = 0u; a < 3u; ++a) {
++      for (uint32_t t = 0u; t < n; ++t) {
++         for (uint32_t k = 0u; k < 3u; ++k) {
++            if (t == 0u && k == 0u)
++               continue;
++            uint32_t cur = rverts[t * 3u + k][a];
++            uint32_t r0, r1;
++            bool has_r1;
++            get_ref_pair(t, k, r0, r1, has_r1);
++            uint32_t best_c = vertex_delta_code(cur - rverts[r0][a]);
++            if (has_r1) {
++               uint32_t c1 = vertex_delta_code(cur - rverts[r1][a]);
++               if (c1 < best_c) best_c = c1;
++            }
++            if (best_c > 3u)
++               return false;
++            uint32_t nb = code_to_bits(best_c);
++            if (a < 2u) total_xy += nb; else total_z += nb;
++            if (prim_bits + total_xy + total_z > budget)
++               return false;
++         }
++      }
++   }
++
++   if (!write_out)
++      return true;
++
++   uint32_t words[16];
++   for (uint32_t i = 0u; i < 16u; ++i) words[i] = 0u;
++   words[0] = (geom_id << 24u) | (pids[0] & 0x00ffffffu);
++   words[1] = rverts[0].x;
++   words[2] = rverts[0].y;
++   words[3] = rverts[0].z;
++
++   uint32_t w_base = ((n == 2u) ? 57u : ((n == 3u) ? 53u : 50u)) * 8u;
++   uint32_t p_base = ((n == 2u) ? 61u : ((n == 3u) ? 60u : 59u)) * 8u;
++   bs_put(words, w_base, p_codes, 2u * (n - 1u));
++
++   uint32_t p_bit = 128u;
++   for (uint32_t i = 1u; i < n; ++i) {
++      uint32_t c = (p_codes >> (2u * (i - 1u))) & 3u;
++      if (c != 0u) {
++         bs_put(words, p_bit, pids[i] - pids[0], c * 8u);
++         p_bit += c * 8u;
++      }
++   }
++
++   uint32_t w_bit = 2u * (n - 1u);
++   uint32_t pred_bit = 0u;
++   uint32_t xy_cur = 128u + prim_bits;
++   uint32_t z_cur = 128u + budget - total_z;
++
++   for (uint32_t a = 0u; a < 3u; ++a) {
++      for (uint32_t t = 0u; t < n; ++t) {
++         for (uint32_t k = 0u; k < 3u; ++k) {
++            if (t == 0u && k == 0u)
++               continue;
++            uint32_t cur = rverts[t * 3u + k][a];
++            uint32_t r0, r1;
++            bool has_r1;
++            get_ref_pair(t, k, r0, r1, has_r1);
++            uint32_t d0 = cur - rverts[r0][a];
++            uint32_t best_c = vertex_delta_code(d0);
++            uint32_t best_d = d0;
++            uint32_t best_pred = 0u;
++            if (has_r1) {
++               uint32_t d1 = cur - rverts[r1][a];
++               uint32_t c1 = vertex_delta_code(d1);
++               if (c1 < best_c) { best_c = c1; best_d = d1; best_pred = 1u; }
++            }
++            uint32_t nb = code_to_bits(best_c);
++            bs_put(words, w_base + w_bit, best_c, 2u);
++            w_bit += 2u;
++            if (has_r1) {
++               bs_put(words, p_base + pred_bit, best_pred, 1u);
++               pred_bit += 1u;
++            }
++            if (a < 2u) { bs_put(words, xy_cur, best_d, nb); xy_cur += nb; }
++            else        { bs_put(words, z_cur, best_d, nb);  z_cur += nb;  }
++         }
++      }
++   }
++
++   if (n == 2u) {
++      bs_put(words, 62u * 8u + 4u, rots[0] | (rots[1] << 2u), 4u);
++   } else if (n == 3u) {
++      bs_put(words, 59u * 8u + 4u, rots[0] | (rots[1] << 2u), 4u);
++      bs_put(words, 62u * 8u + 6u, rots[2], 2u);
++   } else {
++      bs_put(words, 49u * 8u, rots[0] | (rots[1] << 2u) | (rots[2] << 4u) | (rots[3] << 6u), 8u);
++   }
++
++   words[15] |= TU_NODE_TYPE_LEAF | ((n - 1u) << 28u) |
++                (nonopaque ? TU_NODE_TYPE_NONOPAQUE : 0u);
++
++   REF(uint32_t) dst = REF(uint32_t)(dst_addr);
++   for (uint32_t i = 0u; i < 16u; ++i)
++      DEREF(INDEX(uint32_t, dst, i)) = words[i];
++
++   return true;
++}
++
++void main()
++{
++   uint32_t idx = gl_GlobalInvocationID.x;
++   if (idx >= DEREF(args.ir_header).dst_node_offset)
++      return;
++
++   uint64_t node_addr = args.output_bvh + uint64_t(idx) * AS_NODE_SIZE;
++   uint32_t word15 = DEREF(INDEX(uint32_t, REF(uint32_t)(node_addr), 15u));
++   if ((word15 & (TU_NODE_TYPE_LEAF | TU_NODE_TYPE_TLAS)) != 0u)
++      return;
++
++   REF(tu_internal_node) node = REF(tu_internal_node)(node_addr);
++   uint32_t child_count = uint32_t(DEREF(node).child_count);
++   if (child_count < 2u || child_count > 8u)
++      return;
++
++   uint32_t base_child = DEREF(node).id;
++   uint32_t leaf_mask = 0u;
++   uint32_t leaf_cnt = 0u;
++   uint32_t leaf_key[8];
++
++   for (uint32_t i = 0u; i < child_count; ++i) {
++      uint64_t caddr = args.output_bvh + uint64_t(base_child + i) * AS_NODE_SIZE;
++      uint32_t cw15 = DEREF(INDEX(uint32_t, REF(uint32_t)(caddr), 15u));
++      if ((cw15 & (TU_NODE_TYPE_LEAF | TU_NODE_TYPE_AABB | TU_NODE_TYPE_TLAS | (3u << 28u))) == TU_NODE_TYPE_LEAF) {
++         uint32_t gid = DEREF(REF(tu_leaf_node)(caddr)).geometry_id;
++         leaf_key[i] = (gid & 0xffffffu) |
++                       ((cw15 & TU_NODE_TYPE_NONOPAQUE) != 0u ? 0x80000000u : 0u);
++         leaf_mask |= (1u << i);
++         leaf_cnt++;
++      } else {
++         leaf_key[i] = 0u;
++      }
++   }
++
++   if (leaf_cnt < 2u)
++      return;
++
++   /* Single unified emit site (keeps instruction count & register pressure low). */
++   uint32_t used_mask = 0u;
++   for (uint32_t i = 0u; i < child_count; ++i) {
++      if (((leaf_mask & ~used_mask) & (1u << i)) == 0u)
++         continue;
++
++      uint32_t group[4];
++      group[0] = i;
++      uint32_t gcnt = 1u;
++
++      /* Load lead triangle once to prefer edge-sharing neighbors first. */
++      uvec3 lead_v[3];
++      {
++         uint64_t la = args.output_bvh + uint64_t(base_child + i) * AS_NODE_SIZE;
++         tu_leaf_node lf = DEREF(REF(tu_leaf_node)(la));
++         for (uint32_t v = 0u; v < 3u; ++v)
++            lead_v[v] = uvec3(float_to_ordered_u32(lf.coords[v][0]),
++                              float_to_ordered_u32(lf.coords[v][1]),
++                              float_to_ordered_u32(lf.coords[v][2]));
++      }
++
++      /* First sweep: prioritize triangles sharing >= 2 vertices (quad partners),
++       * then >= 1 vertex, then any remaining compatible leaf. */
++      for (uint32_t pass = 0u; pass < 2u && gcnt < 4u; ++pass) {
++         uint32_t min_sh = (pass == 0u) ? 2u : 1u;
++         for (uint32_t j = 0u; j < child_count && gcnt < 4u; ++j) {
++            if (j == i || ((leaf_mask & ~used_mask) & (1u << j)) == 0u)
++               continue;
++            if (leaf_key[j] != leaf_key[i])
++               continue;
++            bool already = false;
++            for (uint32_t k = 1u; k < gcnt; ++k)
++               if (group[k] == j) already = true;
++            if (already)
++               continue;
++
++            uvec3 cv[3];
++            uint64_t ca = args.output_bvh + uint64_t(base_child + j) * AS_NODE_SIZE;
++            tu_leaf_node cf = DEREF(REF(tu_leaf_node)(ca));
++            for (uint32_t v = 0u; v < 3u; ++v)
++               cv[v] = uvec3(float_to_ordered_u32(cf.coords[v][0]),
++                             float_to_ordered_u32(cf.coords[v][1]),
++                             float_to_ordered_u32(cf.coords[v][2]));
++            if (count_shared_verts(lead_v, cv) < min_sh)
++               continue;
++
++            group[gcnt] = j;
++            if (pack_group_to_node(base_child, group, gcnt + 1u, false, uint64_t(0))) {
++               gcnt++;
++               /* Update lead_v to newest member so chains grow along strips. */
++               lead_v[0] = cv[0]; lead_v[1] = cv[1]; lead_v[2] = cv[2];
++            }
++         }
++      }
++
++      if (gcnt >= 2u) {
++         bool replace_self = (gcnt == child_count);
++         uint64_t dst_addr = replace_self
++            ? node_addr
++            : (args.output_bvh + uint64_t(base_child + group[0]) * AS_NODE_SIZE);
++         if (pack_group_to_node(base_child, group, gcnt, true, dst_addr)) {
++            if (replace_self)
++               return;
++
++            uint8_t mn0 = DEREF(node).mantissas[group[0]][0][0];
++            uint8_t mn1 = DEREF(node).mantissas[group[0]][0][1];
++            uint8_t mn2 = DEREF(node).mantissas[group[0]][0][2];
++            uint8_t mx0 = DEREF(node).mantissas[group[0]][1][0];
++            uint8_t mx1 = DEREF(node).mantissas[group[0]][1][1];
++            uint8_t mx2 = DEREF(node).mantissas[group[0]][1][2];
++
++            for (uint32_t k = 1u; k < gcnt; ++k) {
++               uint32_t s = group[k];
++               mn0 = min(mn0, DEREF(node).mantissas[s][0][0]);
++               mn1 = min(mn1, DEREF(node).mantissas[s][0][1]);
++               mn2 = min(mn2, DEREF(node).mantissas[s][0][2]);
++               mx0 = max(mx0, DEREF(node).mantissas[s][1][0]);
++               mx1 = max(mx1, DEREF(node).mantissas[s][1][1]);
++               mx2 = max(mx2, DEREF(node).mantissas[s][1][2]);
++               DEREF(node).mantissas[s][0][0] = uint8_t(0xff);
++               DEREF(node).mantissas[s][0][1] = uint8_t(0xff);
++               DEREF(node).mantissas[s][0][2] = uint8_t(0xff);
++               DEREF(node).mantissas[s][1][0] = uint8_t(0);
++               DEREF(node).mantissas[s][1][1] = uint8_t(0);
++               DEREF(node).mantissas[s][1][2] = uint8_t(0);
++               used_mask |= (1u << s);
++            }
++
++            DEREF(node).mantissas[group[0]][0][0] = mn0;
++            DEREF(node).mantissas[group[0]][0][1] = mn1;
++            DEREF(node).mantissas[group[0]][0][2] = mn2;
++            DEREF(node).mantissas[group[0]][1][0] = mx0;
++            DEREF(node).mantissas[group[0]][1][1] = mx1;
++            DEREF(node).mantissas[group[0]][1][2] = mx2;
++            used_mask |= (1u << group[0]);
++         }
++      }
++   }
++}
 diff --git a/src/freedreno/vulkan/bvh/copy.comp b/src/freedreno/vulkan/bvh/copy.comp
 index 3eda0ea..f3ca598 100644
 --- a/src/freedreno/vulkan/bvh/copy.comp
@@ -4085,10 +4601,25 @@ index 3eda0ea..f3ca598 100644
         * to synchronize. */
        if (offset < instance_end && offset >= instance_offset &&
 diff --git a/src/freedreno/vulkan/bvh/encode.comp b/src/freedreno/vulkan/bvh/encode.comp
-index 95ee2b3..c3a0b2c 100644
+index 95ee2b3..ea0c768 100644
 --- a/src/freedreno/vulkan/bvh/encode.comp
 +++ b/src/freedreno/vulkan/bvh/encode.comp
-@@ -173,6 +173,9 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
+@@ -108,7 +108,7 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
+          atomicAnd(DEREF(dst_header).instance_flags, ~TU_INSTANCE_ALL_OPAQUE);
+       }
+       geometry_id = geometry_id_and_flags & 0xffffff;
+-      id = src.triangle_id;
++      id = (args.compress_leaves != 0u) ? ((geometry_id << 24u) | (src.triangle_id & 0x00ffffffu)) : src.triangle_id;
+       break;
+    }
+    case vk_ir_node_aabb: {
+@@ -168,11 +168,15 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
+       type_flags |= TU_NODE_TYPE_TLAS;
+ 
+       uint32_t instance_flags = DEREF(blas_header).instance_flags;
++      DEREF(dst_instance).reserved[0] = (instance_flags & TU_INSTANCE_PACKED_ID) != 0u ? 1u : 0u;
+ 
+       /* Apply VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR and
         * VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR to correct the
         * ALL_OPAQUE/ALL_NONOPAQUE flags.
         */
@@ -4098,16 +4629,16 @@ index 95ee2b3..c3a0b2c 100644
        if (((sbt_offset_and_flags >> 24) & (VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR |
                                             VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR)) != 0) {
           instance_flags &= ~(VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR |
-@@ -180,7 +183,7 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
+@@ -180,7 +184,7 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
           instance_flags |= (sbt_offset_and_flags >> 24) & (VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR |
                                                             VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR);
        }
 -      uint32_t cull_mask_and_flags = ((custom_instance_and_mask >> 16) & 0xff00) | instance_flags;
-+      uint32_t cull_mask_and_flags = ((custom_instance_and_mask >> 16) & 0xff00) | (instance_flags & 0xffu);
++      uint32_t cull_mask_and_flags = ((custom_instance_and_mask >> 16) & 0xff00) | (instance_flags & 0x7fu);
  
        coords[2][0] = uintBitsToFloat(cull_mask_and_flags);
        break;
-@@ -191,6 +194,10 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
+@@ -191,6 +195,10 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
     DEREF(dst).coords = coords;
     DEREF(dst).id = id;
     DEREF(dst).geometry_id = geometry_id;
@@ -4118,11 +4649,36 @@ index 95ee2b3..c3a0b2c 100644
     DEREF(dst).type_flags = type_flags;
  }
  
+@@ -346,6 +354,7 @@ main()
+    if (is_root_node) {
+       DEREF(header).instance_flags =
+          (args.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR ? TU_INSTANCE_ALL_AABB : 0) |
++         (args.compress_leaves != 0u ? TU_INSTANCE_PACKED_ID : 0u) |
+          /* These will be removed when processing leaf nodes */
+          TU_INSTANCE_ALL_NONOPAQUE | TU_INSTANCE_ALL_OPAQUE;
+       DEREF(args.header).dst_node_offset = 1;
 diff --git a/src/freedreno/vulkan/bvh/meson.build b/src/freedreno/vulkan/bvh/meson.build
-index aad950d..e56acb5 100644
+index aad950d..90355f2 100644
 --- a/src/freedreno/vulkan/bvh/meson.build
 +++ b/src/freedreno/vulkan/bvh/meson.build
-@@ -35,6 +35,21 @@ bvh_shaders = [
+@@ -25,6 +25,16 @@ bvh_shaders = [
+     'encode',
+     [],
+   ],
++  [
++    'compress_leaves.comp',
++    'compress_leaves',
++    [],
++  ],
++  [
++    'tlas_refit.comp',
++    'tlas_refit',
++    [],
++  ],
+   [
+     'header.comp',
+     'header',
+@@ -35,6 +45,21 @@ bvh_shaders = [
      'copy',
      []
    ],
@@ -4341,15 +4897,298 @@ index 0000000..4fd496f
 +   atomicOr(DEREF(args.dst_header).instance_flags, TU_INSTANCE_HAS_OMM);
 +   atomicAnd(DEREF(args.dst_header).instance_flags, ~TU_INSTANCE_ALL_OPAQUE);
 +}
+diff --git a/src/freedreno/vulkan/bvh/tlas_refit.comp b/src/freedreno/vulkan/bvh/tlas_refit.comp
+new file mode 100644
+index 0000000..aafa36e
+--- /dev/null
++++ b/src/freedreno/vulkan/bvh/tlas_refit.comp
+@@ -0,0 +1,263 @@
++/*
++ * Copyright © 2026 ChromaOS / ChromaVK
++ * SPDX-License-Identifier: MIT
++ */
++
++#version 460
++
++#extension GL_EXT_buffer_reference : require
++#extension GL_EXT_scalar_block_layout : require
++#extension GL_EXT_shader_explicit_arithmetic_types : require
++#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
++#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
++#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
++#extension GL_GOOGLE_include_directive : require
++
++#define VK_USED_BUILD_FLAGS 0
++#include "vk_bvh_helpers.h"
++#include "tu_bvh_defines.h"
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout(push_constant) uniform CONSTS {
++   tu_tlas_refit_args args;
++};
++
++/* Up to 512 instances -> at most 511 internal + 512 leaf = 1023 nodes.
++ * We only store live nodes encountered in BFS from root (index 0).
++ */
++shared uint32_t s_queue[1024];
++shared uint32_t s_level_start[12];
++shared uint32_t s_level_count[12];
++shared float s_minx[1024];
++shared float s_miny[1024];
++shared float s_minz[1024];
++shared float s_maxx[1024];
++shared float s_maxy[1024];
++shared float s_maxz[1024];
++shared uint32_t s_next_tail;
++shared uint32_t s_num_levels;
++
++u16vec3 to_bfloat_round_down(vec3 coord)
++{
++   u32vec3 icoord = floatBitsToUint(coord);
++   return u16vec3(mix(icoord >> 16, (icoord + 0xffffu) >> 16, notEqual(icoord & u32vec3(0x80000000u), u32vec3(0u))));
++}
++
++vec3 subtract_round_up_approx(vec3 a, vec3 b)
++{
++   vec3 f = a - b;
++   u32vec3 i = floatBitsToUint(f);
++   i++;
++   i = mix(i, floatBitsToUint(f), isinf(f));
++   i = mix(i, floatBitsToUint(f), equal(f, vec3(0.0)));
++   return uintBitsToFloat(i);
++}
++
++vec3 subtract_round_down_approx(vec3 a, vec3 b)
++{
++   vec3 f = a - b;
++   u32vec3 i = floatBitsToUint(f);
++   i--;
++   i = mix(i, floatBitsToUint(f), isinf(f));
++   i = mix(i, floatBitsToUint(f), equal(f, vec3(0.0)));
++   return uintBitsToFloat(i);
++}
++
++u32vec3 extract_mantissa(vec3 f)
++{
++   return mix((floatBitsToUint(f) & 0x7fffffu) | 0x800000u, u32vec3(0u), equal(f, vec3(0.0)));
++}
++
++vk_aabb calc_inst_bounds(vk_aabb blas_aabb, mat3x4 otw)
++{
++   vec3 c = (blas_aabb.min + blas_aabb.max) * 0.5;
++   vec3 e = (blas_aabb.max - blas_aabb.min) * 0.5;
++   vec3 nc = vec4(c, 1.0) * otw;
++   mat3 mabs = mat3(abs(otw[0].xyz), abs(otw[1].xyz), abs(otw[2].xyz));
++   vec3 ne = e * mabs;
++   vk_aabb out_b;
++   out_b.min = nc - ne;
++   out_b.max = nc + ne;
++   return out_b;
++}
++
++void main()
++{
++   uint32_t tid = gl_LocalInvocationID.x;
++   if (tid == 0u) {
++      s_queue[0] = 0u;
++      s_level_start[0] = 0u;
++      s_level_count[0] = 1u;
++      s_next_tail = 1u;
++      s_num_levels = 1u;
++   }
++   barrier();
++
++   uint64_t dst_instances = args.output_bvh - args.output_bvh_offset + SIZEOF(tu_accel_struct_header);
++   uint32_t max_nodes = args.max_nodes;
++
++   /* Pass 1: Parallel BFS over live TLAS tree from root node 0.
++    * Update moved leaf instance descriptors and cache leaf world AABBs in shared memory.
++    */
++   for (uint32_t lvl = 0u; lvl < 11u; lvl++) {
++      uint32_t lstart = s_level_start[lvl];
++      uint32_t lcnt = s_level_count[lvl];
++      if (lcnt == 0u)
++         break;
++      uint32_t lend = lstart + lcnt;
++      barrier();
++
++      for (uint32_t k = tid; k < lcnt; k += 256u) {
++         uint32_t nidx = s_queue[lstart + k];
++         if (nidx >= max_nodes)
++            continue;
++         REF(tu_leaf_node) lnode = REF(tu_leaf_node)(args.output_bvh + uint64_t(nidx) * 64ul);
++         uint32_t tf = DEREF(lnode).type_flags;
++         if ((tf & TU_NODE_TYPE_LEAF) != 0u) {
++            uint32_t id = DEREF(lnode).id;
++            if (id < args.instance_count) {
++               AccelerationStructureInstance inst =
++                  DEREF(REF(AccelerationStructureInstance)(args.instances_addr + uint64_t(id) * uint64_t(args.instance_stride)));
++               REF(tu_instance_descriptor) dst_inst =
++                  REF(tu_instance_descriptor)(dst_instances + uint64_t(id) * SIZEOF(tu_instance_descriptor));
++               mat3x4 new_otw = mat3x4(mat4(inst.transform));
++               REF(tu_accel_struct_header) blas_hdr = REF(tu_accel_struct_header)(inst.accelerationStructureReference);
++               vk_aabb blas_aabb = DEREF(blas_hdr).aabb;
++
++               mat3x4 old_otw = DEREF(dst_inst).otw_matrix;
++               bool moved = (old_otw[0] != new_otw[0]) || (old_otw[1] != new_otw[1]) || (old_otw[2] != new_otw[2]);
++               uint64_t old_bvh = DEREF(dst_inst).bvh_ptr;
++               uint64_t new_bvh = DEREF(blas_hdr).bvh_ptr;
++
++               if (moved || old_bvh != new_bvh) {
++                  mat4 tm = mat4(new_otw);
++                  mat4 itm = transpose(inverse(transpose(tm)));
++                  DEREF(dst_inst).wto_matrix = mat3x4(itm);
++                  DEREF(dst_inst).otw_matrix = new_otw;
++                  DEREF(dst_inst).bvh_ptr = new_bvh;
++                  DEREF(dst_inst).bvh_offset = uint32_t(new_bvh - inst.accelerationStructureReference);
++                  DEREF(dst_inst).custom_instance_index = inst.custom_instance_and_mask & 0xffffffu;
++                  DEREF(dst_inst).sbt_offset_and_flags = inst.sbt_offset_and_flags;
++                  uint32_t inst_flags = DEREF(blas_hdr).instance_flags;
++                  DEREF(dst_inst).reserved[0] = (inst_flags & TU_INSTANCE_PACKED_ID) != 0u ? 1u : 0u;
++
++                  vk_aabb nb = calc_inst_bounds(blas_aabb, new_otw);
++                  DEREF(lnode).coords[0][0] = nb.min.x;
++                  DEREF(lnode).coords[0][1] = nb.min.y;
++                  DEREF(lnode).coords[0][2] = nb.min.z;
++                  DEREF(lnode).coords[1][0] = nb.max.x;
++                  DEREF(lnode).coords[1][1] = nb.max.y;
++                  DEREF(lnode).coords[1][2] = nb.max.z;
++                  s_minx[nidx] = nb.min.x; s_miny[nidx] = nb.min.y; s_minz[nidx] = nb.min.z;
++                  s_maxx[nidx] = nb.max.x; s_maxy[nidx] = nb.max.y; s_maxz[nidx] = nb.max.z;
++               } else {
++                  s_minx[nidx] = DEREF(lnode).coords[0][0];
++                  s_miny[nidx] = DEREF(lnode).coords[0][1];
++                  s_minz[nidx] = DEREF(lnode).coords[0][2];
++                  s_maxx[nidx] = DEREF(lnode).coords[1][0];
++                  s_maxy[nidx] = DEREF(lnode).coords[1][1];
++                  s_maxz[nidx] = DEREF(lnode).coords[1][2];
++               }
++            }
++         } else {
++            REF(tu_internal_node) inode = REF(tu_internal_node)(args.output_bvh + uint64_t(nidx) * 64ul);
++            uint32_t cc = uint32_t(DEREF(inode).child_count);
++            uint32_t cid = DEREF(inode).id;
++            if (cc > 0u && cc <= 8u && cid + cc <= max_nodes) {
++               uint32_t base = atomicAdd(s_next_tail, cc);
++               if (base + cc <= 1024u) {
++                  for (uint32_t c = 0u; c < cc; c++)
++                     s_queue[base + c] = cid + c;
++               }
++            }
++         }
++      }
++      barrier();
++      if (tid == 0u) {
++         uint32_t next_cnt = min(s_next_tail, 1024u) - lend;
++         s_level_start[lvl + 1u] = lend;
++         s_level_count[lvl + 1u] = next_cnt;
++         if (next_cnt > 0u)
++            s_num_levels = lvl + 2u;
++      }
++      barrier();
++      if (s_level_count[lvl + 1u] == 0u)
++         break;
++   }
++
++   /* Pass 2: Bottom-up parallel AABB refit + exact conservative quantization */
++   uint32_t levels = s_num_levels;
++   for (int32_t lvl = int32_t(levels) - 1; lvl >= 0; lvl--) {
++      uint32_t lstart = s_level_start[lvl];
++      uint32_t lcnt = s_level_count[lvl];
++      for (uint32_t k = tid; k < lcnt; k += 256u) {
++         uint32_t nidx = s_queue[lstart + k];
++         if (nidx >= max_nodes)
++            continue;
++         REF(tu_leaf_node) lnode = REF(tu_leaf_node)(args.output_bvh + uint64_t(nidx) * 64ul);
++         if ((DEREF(lnode).type_flags & TU_NODE_TYPE_LEAF) != 0u)
++            continue;
++
++         REF(tu_internal_node) inode = REF(tu_internal_node)(args.output_bvh + uint64_t(nidx) * 64ul);
++         uint32_t cc = uint32_t(DEREF(inode).child_count);
++         uint32_t cid = DEREF(inode).id;
++         if (cc == 0u || cc > 8u || cid + cc > max_nodes)
++            continue;
++
++         vec3 bmin = vec3(1e30);
++         vec3 bmax = vec3(-1e30);
++         for (uint32_t c = 0u; c < cc; c++) {
++            uint32_t ch = cid + c;
++            bmin = min(bmin, vec3(s_minx[ch], s_miny[ch], s_minz[ch]));
++            bmax = max(bmax, vec3(s_maxx[ch], s_maxy[ch], s_maxz[ch]));
++         }
++         s_minx[nidx] = bmin.x; s_miny[nidx] = bmin.y; s_minz[nidx] = bmin.z;
++         s_maxx[nidx] = bmax.x; s_maxy[nidx] = bmax.y; s_maxz[nidx] = bmax.z;
++
++         u16vec3 base_bfloat = to_bfloat_round_down(bmin);
++         vec3 base_float = uintBitsToFloat(u32vec3(base_bfloat) << 16);
++         DEREF(inode).bases[0] = base_bfloat.x;
++         DEREF(inode).bases[1] = base_bfloat.y;
++         DEREF(inode).bases[2] = base_bfloat.z;
++
++         vec3 cmax_all = subtract_round_up_approx(bmax, base_float);
++         u16vec3 exponents = u16vec3((floatBitsToUint(cmax_all) + 0xffffu) >> 23);
++         u8vec3 exp_u8 = u8vec3(exponents);
++         DEREF(inode).exponents[0] = exp_u8.x;
++         DEREF(inode).exponents[1] = exp_u8.y;
++         DEREF(inode).exponents[2] = exp_u8.z;
++
++         for (uint32_t c = 0u; c < cc; c++) {
++            uint32_t ch = cid + c;
++            vec3 cmin = subtract_round_down_approx(vec3(s_minx[ch], s_miny[ch], s_minz[ch]), base_float);
++            vec3 cmax = subtract_round_up_approx(vec3(s_maxx[ch], s_maxy[ch], s_maxz[ch]), base_float);
++
++            u16vec3 min_exp = u16vec3(floatBitsToUint(cmin) >> 23);
++            u16vec3 max_exp = u16vec3(floatBitsToUint(cmax) >> 23);
++            u16vec3 min_sh = u16vec3(16) + exponents - min_exp;
++            u16vec3 max_sh = u16vec3(16) + exponents - max_exp;
++
++            u8vec3 min_m = mix(u8vec3(extract_mantissa(cmin) >> min_sh), u8vec3(0),
++                               greaterThanEqual(min_sh, u16vec3(32)));
++            u8vec3 max_m = mix(u8vec3((extract_mantissa(cmax) + ((u32vec3(1u) << u32vec3(max_sh)) - 1u)) >> max_sh),
++                               u8vec3(notEqual(extract_mantissa(cmax), u32vec3(0u))),
++                               greaterThanEqual(max_sh, u16vec3(32)));
++
++            DEREF(inode).mantissas[c][0][0] = min_m.x;
++            DEREF(inode).mantissas[c][0][1] = min_m.y;
++            DEREF(inode).mantissas[c][0][2] = min_m.z;
++            DEREF(inode).mantissas[c][1][0] = max_m.x;
++            DEREF(inode).mantissas[c][1][1] = max_m.y;
++            DEREF(inode).mantissas[c][1][2] = max_m.z;
++         }
++      }
++      barrier();
++   }
++
++   if (tid == 0u) {
++      REF(tu_accel_struct_header) hdr = REF(tu_accel_struct_header)(args.output_bvh - args.output_bvh_offset);
++      DEREF(hdr).aabb.min = vec3(s_minx[0], s_miny[0], s_minz[0]);
++      DEREF(hdr).aabb.max = vec3(s_maxx[0], s_maxy[0], s_maxz[0]);
++   }
++}
 diff --git a/src/freedreno/vulkan/bvh/tu_bvh_defines.h b/src/freedreno/vulkan/bvh/tu_bvh_defines.h
-index b629607..b904f68 100644
+index b629607..5c1d0d7 100644
 --- a/src/freedreno/vulkan/bvh/tu_bvh_defines.h
 +++ b/src/freedreno/vulkan/bvh/tu_bvh_defines.h
-@@ -87,6 +87,16 @@ struct tu_accel_struct_header {
+@@ -87,6 +87,30 @@ struct tu_accel_struct_header {
  #define TU_INSTANCE_ALL_OPAQUE    (1u << 2)
  #define TU_INSTANCE_ALL_NONOPAQUE (1u << 3)
  #define TU_INSTANCE_ALL_AABB      (1u << 6)
++#define TU_INSTANCE_PACKED_ID     (1u << 7)
 +#define TU_INSTANCE_HAS_OMM       (1u << 8)
++
++/* Compressed triangle leaf node bits in byte 63 (type_flags[31:24]):
++ *   bits [5:4]: triangle_count - 1 (0 -> 1 tri, 1 -> 2, 2 -> 3, 3 -> 4).
++ *   For N >= 2:
++ *     bytes  0..3:  base primitive ID (packed (geom_id<<24)|prim_id when PACKED_ID).
++ *     bytes  4..15: ordered uint32 base vertex v0 (x, y, z).
++ *     bytes 16..B:  prim_id deltas (1..3 B each, 0 B when d==1) + X/Y deltas up,
++ *                   Z deltas right-aligned to byte B (B=56/52/48 for N=2/3/4).
++ *     bytes W..:    2-bit prim_id width codes followed by 2-bit vertex delta
++ *                   width codes (0->0b, 1->16b, 2->20b, 3->24b), W=57/53/50.
++ *     bytes P..:    1-bit predictor-select flags, P=61/60/59.
++ *     rotations:    2 bits/tri at 62[7:4] (N=2), 59[7:4]+62[7:6] (N=3), 49[7:0] (N=4).
++ */
 +
 +#define TU_AS_MAGIC_OMM 0x4f4d4d31u
 +
@@ -4362,7 +5201,7 @@ index b629607..b904f68 100644
  
  struct tu_leaf_node {
     uint32_t id;
-@@ -135,13 +145,83 @@ struct tu_instance_descriptor {
+@@ -135,13 +159,97 @@ struct tu_instance_descriptor {
  };
  
  #ifdef VULKAN
@@ -4443,9 +5282,32 @@ index b629607..b904f68 100644
 +   uint32_t pad;
 +};
 +
++struct tu_tlas_refit_args {
++   VOID_REF output_bvh;
++   VOID_REF instances_addr;
++   uint32_t output_bvh_offset;
++   uint32_t instance_count;
++   uint32_t instance_stride;
++   uint32_t max_nodes;
++};
++
++struct tu_compress_leaves_args {
++   VOID_REF output_bvh;
++   REF(vk_ir_header) ir_header;
++};
++
  struct encode_args {
     VOID_REF intermediate_bvh;
     VOID_REF output_bvh;
+@@ -149,6 +257,8 @@ struct encode_args {
+    uint32_t output_bvh_offset;
+    uint32_t leaf_node_count;
+    uint32_t geometry_type;
++   uint32_t compress_leaves;
++   uint32_t pad;
+ };
+ 
+ struct header_args {
 diff --git a/src/freedreno/vulkan/meson.build b/src/freedreno/vulkan/meson.build
 index 2b5eafe..a86bc27 100644
 --- a/src/freedreno/vulkan/meson.build
@@ -4506,10 +5368,25 @@ index 2b5eafe..a86bc27 100644
    'freedreno_devenv_icd',
    input : [vk_icd_gen, vk_api_xml],
 diff --git a/src/freedreno/vulkan/tu_acceleration_structure.cc b/src/freedreno/vulkan/tu_acceleration_structure.cc
-index b139384..7e1f9f1 100644
+index b139384..44aa5be 100644
 --- a/src/freedreno/vulkan/tu_acceleration_structure.cc
 +++ b/src/freedreno/vulkan/tu_acceleration_structure.cc
-@@ -44,10 +44,24 @@ static const uint32_t copy_spv[] = {
+@@ -36,6 +36,14 @@ static const uint32_t encode_spv[] = {
+ #include "bvh/encode.spv.h"
+ };
+ 
++static const uint32_t compress_leaves_spv[] = {
++#include "bvh/compress_leaves.spv.h"
++};
++
++static const uint32_t tlas_refit_spv[] = {
++#include "bvh/tlas_refit.spv.h"
++};
++
+ static const uint32_t header_spv[] = {
+ #include "bvh/header.spv.h"
+ };
+@@ -44,10 +52,24 @@ static const uint32_t copy_spv[] = {
  #include "bvh/copy.spv.h"
  };
  
@@ -4534,15 +5411,16 @@ index b139384..7e1f9f1 100644
  
  static VkResult
  get_pipeline_spv(struct tu_device *device,
-@@ -206,6 +220,7 @@ tu_encode(VkCommandBuffer commandBuffer,
+@@ -206,6 +228,8 @@ tu_encode(VkCommandBuffer commandBuffer,
     tu_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
  
     bool has_compaction = false;
 +   bool has_omm = false;
++   bool has_compress = false;
     for (uint32_t i = 0; i < build_count; i++) {
        const struct vk_acceleration_structure_build_state *state = &states[i];
  
-@@ -215,6 +230,19 @@ tu_encode(VkCommandBuffer commandBuffer,
+@@ -215,12 +239,51 @@ tu_encode(VkCommandBuffer commandBuffer,
        VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
        VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
  
@@ -4562,28 +5440,130 @@ index b139384..7e1f9f1 100644
        uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
        uint64_t intermediate_bvh_addr = state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
  
-@@ -235,22 +263,105 @@ tu_encode(VkCommandBuffer commandBuffer,
+       struct bvh_layout bvh_layout;
+       get_bvh_layout(geometry_type, state->leaf_node_count, &bvh_layout);
+ 
++      static int compress_env = -1;
++      if (compress_env < 0)
++         compress_env = debug_get_bool_option("TU_NO_COMPRESS_LEAVES", false) ? 0 : 1;
++
++      bool state_has_omm = false;
++      if (geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR) {
++         for (uint32_t g = 0; g < state->build_info->geometryCount; g++) {
++            const VkAccelerationStructureGeometryKHR *geom =
++               state->build_info->pGeometries ? &state->build_info->pGeometries[g]
++                                              : state->build_info->ppGeometries[g];
++            if (vk_find_struct_const(geom->geometry.triangles.pNext,
++                                     ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_KHR)) {
++               state_has_omm = true;
++               break;
++            }
++         }
++      }
++
++      bool compress_leaves =
++         compress_env != 0 &&
++         geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR &&
++         !state_has_omm &&
++         !(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR) &&
++         state->build_info->geometryCount <= 256 &&
++         state->leaf_node_count < (1u << 24);
++
+       const struct encode_args args = {
+          .intermediate_bvh = intermediate_bvh_addr,
+          .output_bvh = vk_acceleration_structure_get_va(dst) + bvh_layout.bvh_offset,
+@@ -228,29 +291,177 @@ tu_encode(VkCommandBuffer commandBuffer,
+          .output_bvh_offset = bvh_layout.bvh_offset,
+          .leaf_node_count = state->leaf_node_count,
+          .geometry_type = geometry_type,
++         .compress_leaves = compress_leaves ? 1u : 0u,
++         .pad = 0u,
+       };
++      if (compress_leaves)
++         has_compress = true;
+       vk_common_CmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(args), &args);
+ 
+       tu_dispatch_unaligned_indirect(commandBuffer,
                                       intermediate_header_addr + offsetof(struct vk_ir_header, ir_internal_node_count));
     }
  
 -   if (has_compaction) {
 -      result =
 -         get_pipeline_spv(device, "header", header_spv, sizeof(header_spv), sizeof(header_args), &pipeline, &layout);
--      if (result != VK_SUCCESS) {
--         vk_command_buffer_set_error(&cmdbuf->vk, result);
--         return;
--      }
--
-+   if (has_compaction || has_omm) {
-       static const VkMemoryBarrier mb = {
++   if (has_compaction || has_omm || has_compress) {
++      static const VkMemoryBarrier mb = {
++         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
++         .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
++         .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
++      };
++
++      vk_common_CmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
++   }
++
++   if (has_compress) {
++      result = get_pipeline_spv(device, "compress_leaves", compress_leaves_spv,
++                                sizeof(compress_leaves_spv), sizeof(tu_compress_leaves_args),
++                                &pipeline, &layout);
+       if (result != VK_SUCCESS) {
+          vk_command_buffer_set_error(&cmdbuf->vk, result);
+          return;
+       }
+ 
+-      static const VkMemoryBarrier mb = {
++      tu_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
++
++      static int compress_env2 = -1;
++      if (compress_env2 < 0)
++         compress_env2 = debug_get_bool_option("TU_NO_COMPRESS_LEAVES", false) ? 0 : 1;
++
++      for (uint32_t i = 0; i < build_count; i++) {
++         const struct vk_acceleration_structure_build_state *state = &states[i];
++         VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
++         if (!compress_env2 || geometry_type != VK_GEOMETRY_TYPE_TRIANGLES_KHR)
++            continue;
++         if ((state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR) ||
++             state->build_info->geometryCount > 256 ||
++             state->leaf_node_count >= (1u << 24))
++            continue;
++         bool state_has_omm = false;
++         for (uint32_t g = 0; g < state->build_info->geometryCount; g++) {
++            const VkAccelerationStructureGeometryKHR *geom =
++               state->build_info->pGeometries ? &state->build_info->pGeometries[g]
++                                              : state->build_info->ppGeometries[g];
++            if (vk_find_struct_const(geom->geometry.triangles.pNext,
++                                     ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_KHR)) {
++               state_has_omm = true;
++               break;
++            }
++         }
++         if (state_has_omm)
++            continue;
++
++         VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
++         struct bvh_layout bvh_layout;
++         get_bvh_layout(geometry_type, state->leaf_node_count, &bvh_layout);
++
++         const struct tu_compress_leaves_args cargs = {
++            .output_bvh = vk_acceleration_structure_get_va(dst) + bvh_layout.bvh_offset,
++            .ir_header = state->build_info->scratchData.deviceAddress + state->scratch.header_offset,
++         };
++         vk_common_CmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cargs), &cargs);
++
++         uint32_t max_nodes = (MAX2(state->leaf_node_count, 2) - 1) + state->leaf_node_count;
++         vk_common_CmdDispatch(commandBuffer, DIV_ROUND_UP(max_nodes, 64), 1, 1);
++      }
++
++      static const VkMemoryBarrier cmb = {
           .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
           .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
 -         .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
 +         .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
        };
- 
+-
        vk_common_CmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+-                                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
++                                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &cmb, 0, NULL, 0, NULL);
 +   }
 +
 +   if (has_omm) {
@@ -4677,7 +5657,7 @@ index b139384..7e1f9f1 100644
  
        tu_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     }
-@@ -322,29 +433,178 @@ const struct vk_acceleration_structure_build_ops tu_as_build_ops = {
+@@ -322,29 +533,178 @@ const struct vk_acceleration_structure_build_ops tu_as_build_ops = {
     .encode = tu_encode,
  };
  
@@ -4837,7 +5817,9 @@ index b139384..7e1f9f1 100644
 +      vk_common_CmdDispatch(commandBuffer, DIV_ROUND_UP(geom_tris, 64), 1, 1);
 +
 +      cur_desc_offset += geom_tris * sizeof(struct tu_omm_desc);
-+   }
+    }
+-   memcpy(cmd->push_constants, state->push_constants, sizeof(cmd->push_constants));
+-   cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
 +
 +   static const VkMemoryBarrier mb = {
 +      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -4854,9 +5836,7 @@ index b139384..7e1f9f1 100644
 +   if (result != VK_SUCCESS) {
 +      vk_command_buffer_set_error(&cmd->vk, result);
 +      return;
-    }
--   memcpy(cmd->push_constants, state->push_constants, sizeof(cmd->push_constants));
--   cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
++   }
 +
 +   tu_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 +
@@ -4871,7 +5851,7 @@ index b139384..7e1f9f1 100644
  }
  
  VKAPI_ATTR void VKAPI_CALL
-@@ -358,22 +618,68 @@ tu_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t inf
+@@ -358,22 +718,110 @@ tu_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t inf
  
     tu_save_compute_state(cmd, &state);
  
@@ -4889,11 +5869,47 @@ index b139384..7e1f9f1 100644
 +         omm_count++;
 +   }
 +
-+   if (omm_count > 0) {
-+      for (uint32_t i = 0; i < infoCount; i++) {
-+         if (pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_KHR)
-+            tu_build_opacity_micromap_cmd(commandBuffer, cmd, &pInfos[i]);
++   /* Fast 1-workgroup in-place TLAS AABB refit on MODE_UPDATE (keeps PLOC topology!). */
++   static int refit_env = -1;
++   if (refit_env < 0)
++      refit_env = debug_get_bool_option("TU_NO_TLAS_REFIT", false) ? 0 : 1;
++   if (refit_env != 0 && omm_count == 0 && infoCount == 1 &&
++       pInfos[0].type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR &&
++       pInfos[0].mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR &&
++       pInfos[0].srcAccelerationStructure == pInfos[0].dstAccelerationStructure &&
++       pInfos[0].geometryCount == 1 &&
++       ppBuildRangeInfos[0][0].primitiveCount > 0 &&
++       ppBuildRangeInfos[0][0].primitiveCount <= 512) {
++      const VkAccelerationStructureGeometryKHR *g =
++         pInfos[0].pGeometries ? &pInfos[0].pGeometries[0] : pInfos[0].ppGeometries[0];
++      if (g->geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR && !g->geometry.instances.arrayOfPointers) {
++         VkPipeline rpipe = VK_NULL_HANDLE;
++         VkPipelineLayout rlayout = VK_NULL_HANDLE;
++         VkResult rres = get_pipeline_spv(device, "tlas_refit", tlas_refit_spv,
++                                          sizeof(tlas_refit_spv), sizeof(tu_tlas_refit_args),
++                                          &rpipe, &rlayout);
++         if (rres == VK_SUCCESS) {
++            VK_FROM_HANDLE(vk_acceleration_structure, dst, pInfos[0].dstAccelerationStructure);
++            uint32_t count = ppBuildRangeInfos[0][0].primitiveCount;
++            struct bvh_layout layout;
++            get_bvh_layout(VK_GEOMETRY_TYPE_INSTANCES_KHR, count, &layout);
++            uint32_t max_nodes = (MAX2(count, 2u) - 1u) + count;
++            tu_tlas_refit_args rargs = {
++               .output_bvh = vk_acceleration_structure_get_va(dst) + layout.bvh_offset,
++               .instances_addr = g->geometry.instances.data.deviceAddress + ppBuildRangeInfos[0][0].primitiveOffset,
++               .output_bvh_offset = (uint32_t)layout.bvh_offset,
++               .instance_count = count,
++               .instance_stride = (uint32_t)sizeof(VkAccelerationStructureInstanceKHR),
++               .max_nodes = max_nodes,
++            };
++            tu_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, rpipe);
++            vk_common_CmdPushConstants(commandBuffer, rlayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(rargs), &rargs);
++            vk_common_CmdDispatch(commandBuffer, 1, 1, 1);
++            tu_restore_compute_state(cmd, &state);
++            return;
++         }
 +      }
++   }
  
 -   vk_cmd_build_acceleration_structures(commandBuffer,
 -                                        &device->vk,
@@ -4902,6 +5918,12 @@ index b139384..7e1f9f1 100644
 -                                        pInfos,
 -                                        ppBuildRangeInfos,
 -                                        &args);
++   if (omm_count > 0) {
++      for (uint32_t i = 0; i < infoCount; i++) {
++         if (pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_KHR)
++            tu_build_opacity_micromap_cmd(commandBuffer, cmd, &pInfos[i]);
++      }
++
 +      if (omm_count < infoCount) {
 +         uint32_t bvh_count = infoCount - omm_count;
 +         STACK_ARRAY(VkAccelerationStructureBuildGeometryInfoKHR, bvh_infos, bvh_count);
@@ -4955,7 +5977,7 @@ index b139384..7e1f9f1 100644
  
     tu_restore_compute_state(cmd, &state);
  }
-@@ -410,9 +716,14 @@ tu_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAc
+@@ -410,9 +858,14 @@ tu_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAc
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts),
                                &consts);
  
@@ -4973,7 +5995,7 @@ index b139384..7e1f9f1 100644
  
     tu_restore_compute_state(cmd, &state);
  }
-@@ -486,9 +797,14 @@ tu_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
+@@ -486,9 +939,14 @@ tu_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts),
                                &consts);
  
@@ -4991,7 +6013,7 @@ index b139384..7e1f9f1 100644
  
     tu_restore_compute_state(cmd, &state);
  
-@@ -512,6 +828,16 @@ tu_GetAccelerationStructureBuildSizesKHR(VkDevice _device, VkAccelerationStructu
+@@ -512,6 +970,16 @@ tu_GetAccelerationStructureBuildSizesKHR(VkDevice _device, VkAccelerationStructu
  {
     VK_FROM_HANDLE(tu_device, device, _device);
  
@@ -5008,6 +6030,19 @@ index b139384..7e1f9f1 100644
     struct vk_acceleration_structure_build_args args = {
        .subgroup_size = device->physical_device->info->threadsize_base *
                         (device->physical_device->expose_double_threadsize ? 2 : 1),
+@@ -584,6 +1052,12 @@ struct tu_node {
+ static void
+ dump_leaf(struct tu_leaf_node *node)
+ {
++   unsigned ntris = ((node->type_flags >> 28) & 3u) + 1u;
++   if (ntris > 1u) {
++      fprintf(stderr, "\tcompressed %u-tri leaf base_id=0x%x flags=0x%x\n",
++              ntris, node->id, node->type_flags);
++      return;
++   }
+    fprintf(stderr, "\tID: %d\n", node->id);
+    fprintf(stderr, "\tgeometry ID: %d\n", node->geometry_id);
+    bool aabb = node->type_flags & TU_NODE_TYPE_AABB;
 diff --git a/src/freedreno/vulkan/tu_buffer.cc b/src/freedreno/vulkan/tu_buffer.cc
 index 1ff45db..2f646c5 100644
 --- a/src/freedreno/vulkan/tu_buffer.cc
@@ -18589,7 +19624,7 @@ index 0000000..93ae2e2
 +   return false;
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_ray_query.cc b/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
-index d03a967..a069cbf 100644
+index d03a967..95461f8 100644
 --- a/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
 +++ b/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
 @@ -21,6 +21,7 @@ enum rq_intersection_var_index {
@@ -18608,23 +19643,55 @@ index d03a967..a069cbf 100644
  #undef FIELD
     };
  
-@@ -49,6 +51,7 @@ enum rq_var_index {
+@@ -49,6 +51,8 @@ enum rq_var_index {
     rq_index_root_bvh_base,
     rq_index_bvh_base,
     rq_index_flags,
 +   rq_index_has_omm,
++   rq_index_packed_id,
     rq_index_tmin,
     rq_index_world_origin,
     rq_index_world_direction,
-@@ -82,6 +85,7 @@ get_rq_type(void)
+@@ -69,9 +73,10 @@ enum rq_var_index {
+ #define TU_INTERSECTION_TYPE_NO_INTERSECTION (1u << 0)
+ 
+ #define MAX_STACK_DEPTH 8
++#define MAX_STACK_DEPTH_RT 4
+ 
+ static const glsl_type *
+-get_rq_type(void)
++get_rq_type(unsigned stack_depth)
+ {
+    const glsl_type *intersection_type = get_rq_intersection_type();
+ 
+@@ -82,6 +87,8 @@ get_rq_type(void)
        FIELD(glsl_uvec2_type(), root_bvh_base)
        FIELD(glsl_uvec2_type(), bvh_base)
        FIELD(glsl_uint_type(), flags)
 +      FIELD(glsl_bool_type(), has_omm)
++      FIELD(glsl_bool_type(), packed_id)
        FIELD(glsl_float_type(), tmin)
        FIELD(glsl_vec_type(3), world_origin)
        FIELD(glsl_vec_type(3), world_direction)
-@@ -169,8 +173,10 @@ static nir_def *
+@@ -95,7 +102,7 @@ get_rq_type(void)
+       FIELD(glsl_uint_type(), previous_node)
+       FIELD(glsl_uint_type(), instance_top_node)
+       FIELD(glsl_uint_type(), instance_bottom_node)
+-      FIELD(glsl_array_type(glsl_uvec2_type(), MAX_STACK_DEPTH, 0), stack)
++      FIELD(glsl_array_type(glsl_uvec2_type(), stack_depth, 0), stack)
+ #undef FIELD
+    };
+ 
+@@ -116,7 +123,7 @@ lower_ray_query(nir_shader *shader, nir_function_impl *impl,
+    struct rq_var *var = rzalloc(ht, struct rq_var);
+    const glsl_type *type = ray_query->type;
+ 
+-   const glsl_type *rq_type = glsl_type_wrap_in_arrays(get_rq_type(), type);
++   const glsl_type *rq_type = glsl_type_wrap_in_arrays(get_rq_type(MAX_STACK_DEPTH), type);
+ 
+    if (impl)
+       var->rq = nir_local_variable_create(impl, rq_type, "ray_query");
+@@ -169,8 +176,10 @@ static nir_def *
  get_rq_initialize_uav_index(nir_intrinsic_instr *intr, struct rq_var *var)
  {
     if (nir_src_is_intrinsic(intr->src[1]) &&
@@ -18637,7 +19704,7 @@ index d03a967..a069cbf 100644
        return intr->src[1].ssa;
     } else {
        return NULL;
-@@ -205,6 +211,9 @@ calc_uav_index(nir_function_impl *impl, struct hash_table *ht)
+@@ -205,6 +214,9 @@ calc_uav_index(nir_function_impl *impl, struct hash_table *ht)
           case nir_intrinsic_rq_proceed:
              rq_def = intr->src[0].ssa;
              break;
@@ -18647,7 +19714,7 @@ index d03a967..a069cbf 100644
           default:
              continue;
           }
-@@ -277,10 +286,10 @@ load_tlas(nir_builder *b, nir_def *tlas,
+@@ -277,10 +289,10 @@ load_tlas(nir_builder *b, nir_def *tlas,
        return nir_load_global_offset(
           b, components, 32, nir_pack_64_2x32(b, tlas),
           nir_iadd_imm(b, nir_imul_imm(b, index, AS_RECORD_SIZE), offset),
@@ -18662,7 +19729,7 @@ index d03a967..a069cbf 100644
     }
  }
  
-@@ -307,50 +316,45 @@ load_tlas(nir_builder *b, nir_def *tlas,
+@@ -307,50 +319,46 @@ load_tlas(nir_builder *b, nir_def *tlas,
     nir_store_deref(b, rqi_deref(b, _rq, name), val, wrmask)
  
  static void
@@ -18733,6 +19800,7 @@ index d03a967..a069cbf 100644
 -                                      offsetof(struct tu_accel_struct_header,
 -                                               bvh_ptr), 2);
 +   rq_store(b, rq, has_omm, nir_test_mask(b, tlas_flags, TU_INSTANCE_HAS_OMM), 0x1);
++   rq_store(b, rq, packed_id, nir_imm_false(b), 0x1);
  
     nir_deref_instr *closest = rq_deref(b, rq, closest);
     nir_deref_instr *candidate = rq_deref(b, rq, candidate);
@@ -18742,7 +19810,7 @@ index d03a967..a069cbf 100644
              nir_ior_imm(b,
                          nir_ior(b, nir_ishl_imm(b, flags, 4),
                                  nir_ishl_imm(b, cull_mask, 16)),
-@@ -366,9 +370,10 @@ lower_rq_initialize(nir_builder *b, struct hash_table *ht,
+@@ -366,9 +374,10 @@ lower_rq_initialize(nir_builder *b, struct hash_table *ht,
     rqi_store(b, closest, t, tmax, 0x1);
     rqi_store(b, closest, type_flags, nir_imm_int(b, TU_INTERSECTION_TYPE_NO_INTERSECTION), 0x1);
  
@@ -18754,7 +19822,7 @@ index d03a967..a069cbf 100644
  
     rq_store(b, rq, root_bvh_base, root_bvh_base, 0x3);
     rq_store(b, rq, bvh_base, root_bvh_base, 0x3);
-@@ -384,6 +389,53 @@ lower_rq_initialize(nir_builder *b, struct hash_table *ht,
+@@ -384,6 +393,53 @@ lower_rq_initialize(nir_builder *b, struct hash_table *ht,
     rq_store(b, rq, incomplete, nir_imm_true(b), 0x1);
  }
  
@@ -18808,7 +19876,7 @@ index d03a967..a069cbf 100644
  static void
  insert_terminate_on_first_hit(nir_builder *b, nir_deref_instr *rq)
  {
-@@ -521,6 +573,20 @@ lower_rq_load(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *intr)
+@@ -521,6 +577,20 @@ lower_rq_load(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *intr)
        return rq_load(b, rq, tmin);
     case nir_ray_query_value_world_ray_direction:
        return rq_load(b, rq, world_direction);
@@ -18829,7 +19897,7 @@ index d03a967..a069cbf 100644
     case nir_ray_query_value_world_ray_origin:
        return rq_load(b, rq, world_origin);
     default:
-@@ -536,8 +602,8 @@ lower_rq_load(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *intr)
+@@ -536,8 +606,8 @@ lower_rq_load(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *intr)
   */
  #define TU_BVH_NO_INSTANCE_ROOT 0xfffffffeu
  
@@ -18840,7 +19908,7 @@ index d03a967..a069cbf 100644
  {
     nir_def *result_components[3] = {
        nir_channel(b, matrix[0], 3),
-@@ -560,13 +626,70 @@ fetch_parent_node(nir_builder *b, nir_def *bvh, nir_def *node)
+@@ -560,14 +630,73 @@ fetch_parent_node(nir_builder *b, nir_def *bvh, nir_def *node)
  
     return nir_load_global(
        b, 1, 32, nir_isub(b, nir_pack_64_2x32(b, bvh), nir_u2u64(b, offset)),
@@ -18908,37 +19976,52 @@ index d03a967..a069cbf 100644
                      nir_def *tlas, nir_def *uav_index,
 -                    gl_access_qualifier access)
 +                    gl_access_qualifier access,
-+                    const struct tu_hw_rt_ops *rt)
++                    const struct tu_hw_rt_ops *rt,
++                    bool allow_omm)
  {
++   const unsigned stack_depth = rt ? MAX_STACK_DEPTH_RT : MAX_STACK_DEPTH;
     nir_deref_instr *candidate = rq_deref(b, rq, candidate);
     nir_deref_instr *closest = rq_deref(b, rq, closest);
-@@ -688,6 +811,25 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+ 
+@@ -632,7 +761,7 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+             nir_def *stack_ptr = nir_iadd_imm(b, rq_load(b, rq, stack_ptr), -1);
+ 
+             nir_def *stack_idx =
+-               nir_umod_imm(b, stack_ptr, MAX_STACK_DEPTH);
++               nir_umod_imm(b, stack_ptr, stack_depth);
+             nir_deref_instr *stack_deref =
+                nir_build_deref_array(b, rq_deref(b, rq, stack), stack_idx);
+             nir_def *stack_entry = nir_load_deref(b, stack_deref);
+@@ -688,6 +817,28 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
        nir_def *direction = rqi_load(b, candidate, direction);
        nir_def *tmax = rqi_load(b, closest, t);
  
 +      nir_def *raw_flags = rq_load(b, rq, flags);
-+      nir_def *hw_flags = nir_iand_imm(
++      nir_def *hw_flags = allow_omm ? nir_iand_imm(
 +         b, raw_flags,
 +         ~((SpvRayFlagsForceOpacityMicromap2StateKHRMask << 4) |
 +           ((VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT_KHR |
-+             VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_BIT_KHR) << 24)));
-+      nir_def *in_blas_with_omm = nir_iand(
-+         b, rq_load(b, rq, has_omm),
-+         nir_ine(b, nir_pack_64_2x32(b, bvh_base),
-+                 nir_pack_64_2x32(b, rq_load(b, rq, root_bvh_base))));
-+      nir_def *omm_masked_flags = nir_iand_imm(
-+         b, hw_flags,
-+         ~(((SpvRayFlagsOpaqueKHRMask |
-+             SpvRayFlagsTerminateOnFirstHitKHRMask |
-+             SpvRayFlagsCullOpaqueKHRMask |
-+             SpvRayFlagsCullNoOpaqueKHRMask) << 4) |
-+           (VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR << 24)));
-+      hw_flags = nir_bcsel(b, in_blas_with_omm, omm_masked_flags, hw_flags);
++             VK_GEOMETRY_INSTANCE_DISABLE_OPACITY_MICROMAPS_BIT_KHR) << 24)))
++         : raw_flags;
++      if (allow_omm) {
++         nir_def *in_blas_with_omm = nir_iand(
++            b, rq_load(b, rq, has_omm),
++            nir_ine(b, nir_pack_64_2x32(b, bvh_base),
++                    nir_pack_64_2x32(b, rq_load(b, rq, root_bvh_base))));
++         nir_def *omm_masked_flags = nir_iand_imm(
++            b, hw_flags,
++            ~(((SpvRayFlagsOpaqueKHRMask |
++                SpvRayFlagsTerminateOnFirstHitKHRMask |
++                SpvRayFlagsCullOpaqueKHRMask |
++                SpvRayFlagsCullNoOpaqueKHRMask) << 4) |
++              (VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR << 24)));
++         hw_flags = nir_bcsel(b, in_blas_with_omm, omm_masked_flags, hw_flags);
++      }
 +
        nir_def *intrinsic_result =
           nir_ray_intersection_ir3(b, 32, bvh_base, bvh_node,
                                    nir_vec8(b,
-@@ -699,7 +841,7 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+@@ -699,7 +850,7 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
                                             nir_channel(b, direction, 1),
                                             nir_channel(b, direction, 2),
                                             tmax),
@@ -18947,7 +20030,28 @@ index d03a967..a069cbf 100644
  
        nir_def *intersection_flags = nir_channel(b, intrinsic_result, 0);
        nir_def *intersection_count =
-@@ -778,10 +920,10 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+@@ -750,12 +901,15 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+                                                     wto_matrix.values,
+                                                     i * 16, 4);
+ 
+-            nir_def *sbt_offset_and_flags =
++            nir_def *inst_hdr =
+                load_instance(b, tlas, uav_index, access, intersection_id,
+-                             sbt_offset_and_flags, 1);
+-            nir_def *blas_bvh =
+-               load_instance(b, tlas, uav_index, access, intersection_id,
+-                             bvh_ptr, 2);
++                             bvh_ptr, 4);
++            nir_def *blas_bvh = nir_trim_vector(b, inst_hdr, 2);
++            nir_def *sbt_offset_and_flags = nir_channel(b, inst_hdr, 3);
++            nir_def *inst_packed_id =
++               load_instance_offset(b, tlas, uav_index, access, intersection_id,
++                                    reserved, 0, 1);
++            rq_store(b, rq, packed_id, nir_ine_imm(b, inst_packed_id, 0), 0x1);
+ 
+             nir_def *instance_flags = nir_iand_imm(b, sbt_offset_and_flags,
+                                                    0xff000000);
+@@ -778,10 +932,10 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
  
              /* Transform the ray into object space */
              rqi_store(b, candidate, origin,
@@ -18960,33 +20064,60 @@ index d03a967..a069cbf 100644
                                                wto_matrix, false), 7);
           }
           nir_push_else(b, NULL);
-@@ -801,14 +943,18 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
-              * load_global_offset doesn't have the required range so we have
-              * to do the offset math ourselves.
-              */
+@@ -793,46 +947,386 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+                                    TU_INTERSECTION_TYPE_NONOPAQUE |
+                                    TU_INTERSECTION_BACK_FACE), 1);
+ 
+-            rqi_store(b, candidate, primitive_id, intersection_id, 1);
+-
+-            /* TODO: Implement optimization to try to combine these into 1
+-             * 32-bit ID, for compressed nodes.
+-             *
+-             * load_global_offset doesn't have the required range so we have
+-             * to do the offset math ourselves.
+-             */
 -            nir_def *offset =
 -               nir_ior_imm(b, nir_imul_imm(b, nir_u2u64(b, bvh_node),
 -                                            sizeof(tu_leaf_node)),
 -                           offsetof(struct tu_leaf_node, geometry_id));
 -            nir_def *geometry_id_ptr = nir_iadd(b, nir_pack_64_2x32(b, bvh_base),
 -                                                offset);
+-            nir_def *geometry_id = nir_load_global(
+-               b, 1, 32, geometry_id_ptr, .access = ACCESS_NON_WRITEABLE,
+-               .align_mul = sizeof(struct tu_leaf_node),
+-               .align_offset = offsetof(struct tu_leaf_node, geometry_id));
 +            nir_def *leaf_addr =
 +               nir_iadd(b, nir_pack_64_2x32(b, bvh_base),
 +                        nir_imul_imm(b, nir_u2u64(b, bvh_node),
 +                                     sizeof(tu_leaf_node)));
 +            rqi_store(b, candidate, primitive_addr,
 +                      nir_unpack_64_2x32(b, leaf_addr), 0x3);
-+            nir_def *geometry_id_ptr =
-+               nir_iadd_imm(b, leaf_addr, offsetof(struct tu_leaf_node, geometry_id));
-             nir_def *geometry_id = nir_load_global(
--               b, 1, 32, geometry_id_ptr, .access = ACCESS_NON_WRITEABLE,
-+               b, 1, 32, geometry_id_ptr,
-+               .access = static_cast<gl_access_qualifier>(
-+                  ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER),
-                .align_mul = sizeof(struct tu_leaf_node),
-                .align_offset = offsetof(struct tu_leaf_node, geometry_id));
++
++            nir_def *packed_prim_id;
++            nir_def *packed_geom_id;
++            nir_def *unpacked_geom_id;
++            nir_push_if(b, rq_load(b, rq, packed_id));
++            {
++               packed_prim_id = nir_iand_imm(b, intersection_id, 0x00ffffffu);
++               packed_geom_id = nir_ushr_imm(b, intersection_id, 24);
++            }
++            nir_push_else(b, NULL);
++            {
++               nir_def *geometry_id_ptr =
++                  nir_iadd_imm(b, leaf_addr, offsetof(struct tu_leaf_node, geometry_id));
++               unpacked_geom_id = nir_load_global(
++                  b, 1, 32, geometry_id_ptr,
++                  .access = static_cast<gl_access_qualifier>(
++                     ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER),
++                  .align_mul = sizeof(struct tu_leaf_node),
++                  .align_offset = offsetof(struct tu_leaf_node, geometry_id));
++            }
++            nir_pop_if(b, NULL);
++            nir_def *prim_id = nir_if_phi(b, packed_prim_id, intersection_id);
++            nir_def *geometry_id = nir_if_phi(b, packed_geom_id, unpacked_geom_id);
++            rqi_store(b, candidate, primitive_id, prim_id, 1);
              rqi_store(b, candidate, geometry_id, geometry_id, 1);
-@@ -816,23 +962,351 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+ 
              nir_push_if(b, nir_test_mask(b, intersection_flags,
                                           TU_INTERSECTION_TYPE_AABB));
              {
@@ -18995,7 +20126,7 @@ index d03a967..a069cbf 100644
 +               nir_def *aabb_is_opaque =
 +                  nir_inot(b, nir_test_mask(b, intersection_flags,
 +                                            TU_INTERSECTION_TYPE_NONOPAQUE));
-+               nir_push_if(b, rq_load(b, rq, has_omm));
++               nir_push_if(b, allow_omm ? rq_load(b, rq, has_omm) : nir_imm_false(b));
 +               {
 +                  nir_def *inst_fo = nir_test_mask(b, cur_flags,
 +                                                   VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR << 24);
@@ -19046,7 +20177,7 @@ index d03a967..a069cbf 100644
 +                  nir_def *accepted = NULL, *terminate = NULL;
 +                  nir_def *attribs[8] = {};
 +                  rt->cbs->run_intersection(
-+                     b, geometry_id, intersection_id,
++                     b, geometry_id, prim_id,
 +                     rqi_load(b, closest, t),
 +                     inst_id, inst_custom_idx, inst_addr, leaf_addr,
 +                     cand_sbt_off,
@@ -19107,7 +20238,7 @@ index d03a967..a069cbf 100644
 +                                           TU_INTERSECTION_TYPE_NONOPAQUE),
 +                             0x1);
 +
-+               nir_push_if(b, rq_load(b, rq, has_omm));
++               nir_push_if(b, allow_omm ? rq_load(b, rq, has_omm) : nir_imm_false(b));
                 {
 -                  nir_jump(b, nir_jump_break);
 +                  nir_def *cur_flags = rq_load(b, rq, flags);
@@ -19303,7 +20434,7 @@ index d03a967..a069cbf 100644
 +                           load_instance(b, tlas, uav_index, access, inst_id,
 +                                         custom_instance_index, 1);
 +                        rt->cbs->run_any_hit(
-+                           b, geometry_id, intersection_id, hit_t, tri_hit_kind,
++                           b, geometry_id, prim_id, hit_t, tri_hit_kind,
 +                           inst_id, inst_custom_idx, inst_addr, leaf_addr,
 +                           cand_sbt_off,
 +                           rqi_load(b, candidate, origin),
@@ -19347,16 +20478,44 @@ index d03a967..a069cbf 100644
                    nir_def *terminate_on_first_hit =
                       nir_test_mask(b, rq_load(b, rq, flags),
                                     SpvRayFlagsTerminateOnFirstHitKHRMask << 4);
-@@ -961,7 +1435,7 @@ lower_rq_proceed(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *int
+@@ -872,7 +1366,7 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+                {
+                   nir_def *stack_ptr = rq_load(b, rq, stack_ptr);
+                   nir_def *stack_idx = nir_umod_imm(b, stack_ptr,
+-                                                    MAX_STACK_DEPTH);
++                                                    stack_depth);
+                   nir_def *stack_entry =
+                      nir_vec2(b, intersection_id, children);
+                   nir_store_deref(b,
+@@ -884,7 +1378,7 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+ 
+                   nir_def *new_watermark =
+                      nir_iadd_imm(b, rq_load(b, rq, stack_ptr),
+-                                  -MAX_STACK_DEPTH);
++                                  -(int)stack_depth);
+                   new_watermark = nir_imax(b, rq_load(b, rq,
+                                                       stack_low_watermark),
+                                            new_watermark);
+@@ -951,7 +1445,8 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+ }
+ 
+ static nir_def *
+-lower_rq_proceed(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *intr)
++lower_rq_proceed(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *intr,
++                 bool allow_omm)
+ {
+    struct rq_var *var;
+    nir_deref_instr *rq = get_rq_deref(b, ht, intr->src[0].ssa, &var);
+@@ -961,7 +1456,7 @@ lower_rq_proceed(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *int
  
     nir_push_if(b, nir_load_deref(b, rq_deref(b, rq, incomplete)));
     {
 -      nir_def *incomplete = build_ray_traversal(b, rq, tlas, uav_index, access);
-+      nir_def *incomplete = build_ray_traversal(b, rq, tlas, uav_index, access, NULL);
++      nir_def *incomplete = build_ray_traversal(b, rq, tlas, uav_index, access, NULL, allow_omm);
        nir_store_deref(b, rq_deref(b, rq, incomplete), incomplete, 0x1);
     }
     nir_pop_if(b, NULL);
-@@ -969,19 +1443,848 @@ lower_rq_proceed(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *int
+@@ -969,19 +1464,850 @@ lower_rq_proceed(nir_builder *b, struct hash_table *ht, nir_intrinsic_instr *int
     return nir_load_deref(b, rq_deref(b, rq, incomplete));
  }
  
@@ -19372,12 +20531,13 @@ index d03a967..a069cbf 100644
 +                              nir_def *tmax,
 +                              const struct tu_rt_traversal_cbs *cbs,
 +                              void *cb_data,
++                              bool allow_omm,
 +                              struct tu_rt_traversal_result *out)
 +{
 +   nir_variable *rq_var =
 +      temp_mode == nir_var_function_temp
-+         ? nir_local_variable_create(b->impl, get_rq_type(), "rt_rq")
-+         : nir_variable_create(b->shader, temp_mode, get_rq_type(), "rt_rq");
++         ? nir_local_variable_create(b->impl, get_rq_type(MAX_STACK_DEPTH_RT), "rt_rq")
++         : nir_variable_create(b->shader, temp_mode, get_rq_type(MAX_STACK_DEPTH_RT), "rt_rq");
 +   nir_deref_instr *rq = nir_build_deref_var(b, rq_var);
 +
 +   struct tu_hw_rt_ops rt = {};
@@ -19401,7 +20561,7 @@ index d03a967..a069cbf 100644
 +
 +   nir_push_if(b, nir_ine_imm(b, accel_struct, 0));
 +   {
-+      build_ray_traversal(b, rq, tlas_base, NULL, (gl_access_qualifier)0, &rt);
++      build_ray_traversal(b, rq, tlas_base, NULL, (gl_access_qualifier)0, &rt, allow_omm);
 +   }
 +   nir_pop_if(b, NULL);
 +
@@ -20076,8 +21236,9 @@ index d03a967..a069cbf 100644
 +      nir_def *cur_time = intr->src[11].ssa;
 +      nir_def *payload_def = intr->src[12].ssa;
 +
-+      nir_def *res = nir_ho_trace_ray(b, accel, rflags, cmask, sbt_off, sbt_stride,
-+                                      miss_idx, worig, tmin_v, wdir, tmax_v, payload_def);
++      nir_ho_trace_ray_call(b, accel, rflags, cmask, sbt_off, sbt_stride,
++                            miss_idx, worig, tmin_v, wdir, tmax_v, payload_def);
++      nir_def *res = nir_ho_load_trace_result(b);
 +      nir_def *attribs = nir_ho_load_trace_attribs(b, res);
 +
 +      nir_def *meta = nir_channel(b, res, 0);
@@ -20164,7 +21325,8 @@ index d03a967..a069cbf 100644
 +}
 +
  bool
- tu_nir_lower_ray_queries(nir_shader *shader)
+-tu_nir_lower_ray_queries(nir_shader *shader)
++tu_nir_lower_ray_queries(nir_shader *shader, bool allow_omm)
  {
 +   bool has_ho = false;
 +   nir_foreach_variable_in_list (var, &shader->variables) {
@@ -20211,7 +21373,7 @@ index d03a967..a069cbf 100644
     }
  
     nir_foreach_function (function, shader) {
-@@ -991,15 +2294,17 @@ tu_nir_lower_ray_queries(nir_shader *shader)
+@@ -991,15 +2317,17 @@ tu_nir_lower_ray_queries(nir_shader *shader)
        nir_builder builder = nir_builder_create(function->impl);
  
        nir_foreach_variable_in_list (var, &function->impl->locals) {
@@ -20236,7 +21398,7 @@ index d03a967..a069cbf 100644
  
        nir_foreach_block (block, function->impl) {
           nir_foreach_instr_safe (instr, block) {
-@@ -1008,49 +2313,63 @@ tu_nir_lower_ray_queries(nir_shader *shader)
+@@ -1008,49 +2336,63 @@ tu_nir_lower_ray_queries(nir_shader *shader)
  
              nir_intrinsic_instr *intrinsic = nir_instr_as_intrinsic(instr);
  
@@ -20261,7 +21423,7 @@ index d03a967..a069cbf 100644
 +                  new_dest = lower_rq_load(&builder, query_ht, intrinsic);
 +                  break;
 +               case nir_intrinsic_rq_proceed:
-+                  new_dest = lower_rq_proceed(&builder, query_ht, intrinsic);
++                  new_dest = lower_rq_proceed(&builder, query_ht, intrinsic, allow_omm);
 +                  break;
 +               case nir_intrinsic_rq_terminate:
 +                  lower_rq_terminate(&builder, query_ht, intrinsic);
@@ -22515,10 +23677,10 @@ index f9b4c7c..686f360 100644
                            struct vk_multiview_state *mv,
 diff --git a/src/freedreno/vulkan/tu_pipeline_rt.cc b/src/freedreno/vulkan/tu_pipeline_rt.cc
 new file mode 100644
-index 0000000..f31d4c8
+index 0000000..24a544e
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_pipeline_rt.cc
-@@ -0,0 +1,2671 @@
+@@ -0,0 +1,2777 @@
 +/*
 + * Copyright © 2026 code002-2 (https://github.com/Project-ChromaOS/Mesa-Chromaos)
 + * Copyright © 2026 ChromaOS Contributors
@@ -22623,11 +23785,20 @@ index 0000000..f31d4c8
 +   nir_variable *isec_best_attribs[8];
 +   nir_variable *isec_cand_attribs[8];
 +
-+   /* Active call-site SBT context for run_any_hit / run_intersection */
-+   nir_def *cur_sbt_offset;
-+   nir_def *cur_sbt_stride;
-+   uint32_t cur_caller_preserve;
++   /* Shared single-instance hardware BVH traversal state (trav_pc) */
++   nir_variable *trav_accel;
++   nir_variable *trav_sbt_off;
++   nir_variable *trav_sbt_stride;
++   nir_variable *trav_miss_idx;
++   nir_variable *trav_ret_pc;
++   nir_variable *trav_preserve;
++   nir_variable *trav_payload_off;
++   nir_variable *trav_caller_sp;
++   nir_variable *trav_is_ho;
++   nir_variable *ho_trace_res[3];
++   uint32_t trav_pc;
 +   uint32_t cur_isec_scratch;
++   bool allow_omm;
 +
 +   struct tu_rt_mono_stage_pcs *stage_pcs;
 +   uint32_t next_pc;
@@ -22758,8 +23929,10 @@ index 0000000..f31d4c8
 +         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
 +         switch (intr->intrinsic) {
 +         case nir_intrinsic_rt_trace_ray:
++         case nir_intrinsic_rt_ho_trace_ray:
 +         case nir_intrinsic_rt_execute_callable:
 +         case nir_intrinsic_ho_trace_ray:
++         case nir_intrinsic_ho_load_trace_result:
 +         case nir_intrinsic_ho_load_trace_attribs:
 +         case nir_intrinsic_ho_shader_record_handle:
 +         case nir_intrinsic_ho_prepare_exec:
@@ -22809,7 +23982,8 @@ index 0000000..f31d4c8
 +            continue;
 +         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
 +         if (intr->intrinsic != nir_intrinsic_trace_ray &&
-+             intr->intrinsic != nir_intrinsic_ho_trace_ray)
++             intr->intrinsic != nir_intrinsic_ho_trace_ray &&
++             intr->intrinsic != nir_intrinsic_ho_trace_ray_call)
 +            continue;
 +
 +         nir_def *tlas = intr->src[0].ssa;
@@ -23067,7 +24241,14 @@ index 0000000..f31d4c8
 +      tu_hoist_rt_sysvals_to_top(nir);
 +
 +   NIR_PASS(_, nir, nir_opt_deref);
++   NIR_PASS(_, nir, nir_lower_var_copies);
++   NIR_PASS(_, nir, nir_opt_copy_prop_vars);
++   NIR_PASS(_, nir, nir_opt_dead_write_vars);
 +   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
++   NIR_PASS(_, nir, nir_opt_copy_prop);
++   NIR_PASS(_, nir, nir_opt_dce);
++   NIR_PASS(_, nir, nir_remove_dead_variables,
++            nir_var_function_temp | nir_var_shader_temp, NULL);
 +   NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
 +            nir_var_function_temp | nir_var_shader_call_data_out |
 +               nir_var_shader_call_data_in,
@@ -23079,6 +24260,8 @@ index 0000000..f31d4c8
 +   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
 +   NIR_PASS(_, nir, nir_opt_copy_prop);
 +   NIR_PASS(_, nir, nir_opt_dce);
++   NIR_PASS(_, nir, nir_remove_dead_variables,
++            nir_var_function_temp | nir_var_shader_temp, NULL);
 +
 +   if (tu_rt_stage_is_recursive(stage)) {
 +      nir_lower_shader_calls_options call_opts = {};
@@ -23593,15 +24776,14 @@ index 0000000..f31d4c8
 +      &hit_base, &hit_size, &hit_stride);
 +
 +   nir_def *hit_idx = nir_iadd(
-+      b, nir_iadd(b, st->cur_sbt_offset, nir_imul(b, st->cur_sbt_stride, geom_id)),
++      b, nir_iadd(b, nir_load_var(b, st->trav_sbt_off),
++                  nir_imul(b, nir_load_var(b, st->trav_sbt_stride), geom_id)),
 +      sbt_idx_offset);
 +   nir_def *ahit_id = NULL, *rec_ptr = NULL;
 +   tu_lookup_sbt_entry(b, hit_base, hit_size, hit_stride, hit_idx,
 +                       NULL, &ahit_id, NULL, &rec_ptr);
 +
-+   nir_store_var(b, st->ahit_sp,
-+                 nir_iadd_imm(b, nir_load_var(b, st->sp), st->cur_caller_preserve),
-+                 0x1);
++   nir_store_var(b, st->ahit_sp, nir_load_var(b, st->trav_caller_sp), 0x1);
 +
 +   tu_emit_any_hit_dispatch(st, b, ahit_id, rec_ptr, geom_id, prim_id, hit_t,
 +                            hit_kind, inst_id, inst_custom_idx, inst_addr,
@@ -23647,7 +24829,8 @@ index 0000000..f31d4c8
 +      &hit_base, &hit_size, &hit_stride);
 +
 +   nir_def *hit_idx = nir_iadd(
-+      b, nir_iadd(b, st->cur_sbt_offset, nir_imul(b, st->cur_sbt_stride, geom_id)),
++      b, nir_iadd(b, nir_load_var(b, st->trav_sbt_off),
++                  nir_imul(b, nir_load_var(b, st->trav_sbt_stride), geom_id)),
 +      sbt_idx_offset);
 +   nir_def *ahit_id = NULL, *isec_id = NULL, *rec_ptr = NULL;
 +   tu_lookup_sbt_entry(b, hit_base, hit_size, hit_stride, hit_idx,
@@ -23664,8 +24847,7 @@ index 0000000..f31d4c8
 +
 +   nir_push_if(b, nir_ine_imm(b, isec_id, 0));
 +   {
-+      nir_def *isec_sp_val =
-+         nir_iadd_imm(b, nir_load_var(b, st->sp), st->cur_caller_preserve);
++      nir_def *isec_sp_val = nir_load_var(b, st->trav_caller_sp);
 +      nir_store_var(b, st->isec_sp, isec_sp_val, 0x1);
 +      nir_store_var(b, st->shader_record_ptr, rec_ptr, 0x1);
 +      nir_store_var(b, st->geom_id, geom_id, 0x1);
@@ -23841,17 +25023,16 @@ index 0000000..f31d4c8
 +}
 +
 +static void
-+tu_push_rt_call_frame_pc(nir_builder *b, struct tu_rt_mono_state *st,
-+                         uint32_t ret_pc, uint32_t caller_preserve,
-+                         nir_def *local_payload_off,
-+                         nir_def *callee_rec_ptr, nir_def *callee_pc)
++tu_push_rt_call_frame_pc_dyn(nir_builder *b, struct tu_rt_mono_state *st,
++                             nir_def *ret_pc, nir_def *caller_preserve,
++                             nir_def *local_payload_off,
++                             nir_def *callee_rec_ptr, nir_def *callee_pc)
 +{
 +   nir_def *cur_sp = nir_load_var(b, st->sp);
 +   nir_def *cur_poff = nir_load_var(b, st->payload_offset);
-+   nir_def *frame_sp = nir_iadd_imm(b, cur_sp, caller_preserve);
++   nir_def *frame_sp = nir_iadd(b, cur_sp, caller_preserve);
 +
-+   nir_def *hdr = nir_vec4(b, nir_imm_int(b, ret_pc), cur_sp, cur_poff,
-+                           nir_imm_int(b, 0));
++   nir_def *hdr = nir_vec4(b, ret_pc, cur_sp, cur_poff, nir_imm_int(b, 0));
 +   nir_store_global_offset(b, hdr, nir_load_var(b, st->fiber_stack_base),
 +                           frame_sp, .write_mask = 0xf, .align_mul = 16);
 +
@@ -23862,6 +25043,17 @@ index 0000000..f31d4c8
 +                 nir_iadd_imm(b, frame_sp, TU_RT_FRAME_HEADER_SIZE), 0x1);
 +   nir_store_var(b, st->pc, callee_pc, 0x1);
 +   nir_store_var(b, st->did_call, nir_imm_true(b), 0x1);
++}
++
++static void
++tu_push_rt_call_frame_pc(nir_builder *b, struct tu_rt_mono_state *st,
++                         uint32_t ret_pc, uint32_t caller_preserve,
++                         nir_def *local_payload_off,
++                         nir_def *callee_rec_ptr, nir_def *callee_pc)
++{
++   tu_push_rt_call_frame_pc_dyn(b, st, nir_imm_int(b, ret_pc),
++                                nir_imm_int(b, caller_preserve),
++                                local_payload_off, callee_rec_ptr, callee_pc);
 +}
 +
 +static void
@@ -23973,6 +25165,22 @@ index 0000000..f31d4c8
 +         continue;
 +      }
 +
++      if (intr->intrinsic == nir_intrinsic_ho_load_trace_result) {
++         nir_def *v0 = nir_load_var(&rb, st->ho_trace_res[0]);
++         nir_def *v1 = nir_load_var(&rb, st->ho_trace_res[1]);
++         nir_def *v2 = nir_load_var(&rb, st->ho_trace_res[2]);
++         nir_def *z = nir_imm_int(&rb, 0);
++         nir_def *r[16] = {
++            nir_channel(&rb, v0, 0), nir_channel(&rb, v0, 1), nir_channel(&rb, v0, 2), nir_channel(&rb, v0, 3),
++            nir_channel(&rb, v1, 0), nir_channel(&rb, v1, 1), nir_channel(&rb, v1, 2), nir_channel(&rb, v1, 3),
++            nir_channel(&rb, v2, 0), nir_channel(&rb, v2, 1), nir_channel(&rb, v2, 2), z,
++            z, z, z, z,
++         };
++         nir_def_rewrite_uses(&intr->def, nir_vec(&rb, r, 16));
++         nir_instr_remove(&intr->instr);
++         continue;
++      }
++
 +      if (intr->intrinsic == nir_intrinsic_ho_trace_ray) {
 +         nir_def *accel = intr->src[0].ssa;
 +         nir_def *rflags = intr->src[1].ssa;
@@ -23991,6 +25199,10 @@ index 0000000..f31d4c8
 +         if (st->create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_AABBS_BIT_KHR)
 +            rflags = nir_ior_imm(&rb, rflags, SpvRayFlagsSkipAABBsKHRMask);
 +
++         nir_store_var(&rb, st->trav_sbt_off, sbt_off, 0x1);
++         nir_store_var(&rb, st->trav_sbt_stride, sbt_stride, 0x1);
++         nir_store_var(&rb, st->trav_caller_sp,
++                       nir_iadd_imm(&rb, nir_load_var(&rb, st->sp), part_preserve), 0x1);
 +         nir_store_var(&rb, st->ray_flags, rflags, 0x1);
 +         nir_store_var(&rb, st->cull_mask, cmask, 0x1);
 +         nir_store_var(&rb, st->world_origin, worig, 0x7);
@@ -23999,50 +25211,34 @@ index 0000000..f31d4c8
 +         nir_store_var(&rb, st->ahit_payload_offset,
 +                       nir_iadd(&rb, nir_load_var(&rb, st->sp), payload_off), 0x1);
 +
-+         uint32_t max_isec_scratch = 0;
-+         for (uint32_t k = 0; k < st->pipeline->stage_count; k++) {
-+            if (st->pipeline->stages[k].stage == MESA_SHADER_INTERSECTION)
-+               max_isec_scratch = MAX2(max_isec_scratch, st->pipeline->stages[k].stack_size);
-+         }
-+
-+         st->cur_sbt_offset = sbt_off;
-+         st->cur_sbt_stride = sbt_stride;
-+         st->cur_caller_preserve = part_preserve;
-+         st->cur_isec_scratch = max_isec_scratch;
-+
 +         struct tu_rt_traversal_cbs cbs = {};
 +         cbs.run_any_hit = tu_rt_cb_any_hit;
 +         cbs.run_intersection = tu_rt_cb_intersection;
-+
 +         struct tu_rt_traversal_result trav = {};
 +         tu_nir_build_hw_ray_traversal(
 +            &rb, nir_var_function_temp, accel, rflags, cmask, worig, tmin_v,
-+            wdir, tmax_v, &cbs, st, &trav);
++            wdir, tmax_v, &cbs, st, st->allow_omm, &trav);
 +
 +         nir_def *has_hit = nir_ine_imm(&rb, trav.committed_type, 0);
 +         nir_def *z1 = nir_imm_int(&rb, 0);
 +         nir_def *z64 = nir_imm_int64(&rb, 0);
-+
 +         for (unsigned k = 0; k < 8; k++)
 +            nir_store_var(&rb, st->hit_attribs[k], nir_bcsel(&rb, has_hit, trav.hit_attribs[k], z1), 0x1);
-+
 +         nir_def *state_val = nir_bcsel(&rb, has_hit, nir_imm_int(&rb, 1), nir_imm_int(&rb, 2));
 +         nir_def *hk = nir_bcsel(&rb, has_hit, trav.hit_kind, z1);
 +         nir_def *meta = nir_ior(&rb, state_val, nir_ishl_imm(&rb, nir_iand_imm(&rb, hk, 0xffu), 8));
 +         nir_def *hit_sbt = nir_iadd(&rb, nir_iadd(&rb, sbt_off, nir_imul(&rb, sbt_stride, trav.geom_id)),
 +                                     trav.sbt_offset);
 +         nir_def *sbt_idx = nir_bcsel(&rb, has_hit, hit_sbt, miss_idx);
-+         nir_def *t_out = nir_bcsel(&rb, has_hit, trav.t, tmax_v);
-+         nir_def *pid = nir_bcsel(&rb, has_hit, trav.prim_id, z1);
-+         nir_def *gid = nir_bcsel(&rb, has_hit, trav.geom_id, z1);
-+         nir_def *iid = nir_bcsel(&rb, has_hit, trav.inst_id, z1);
-+         nir_def *icid = nir_bcsel(&rb, has_hit, trav.inst_custom_idx, z1);
 +         nir_def *ia = nir_unpack_64_2x32(&rb, nir_bcsel(&rb, has_hit, trav.inst_addr, z64));
 +         nir_def *pa = nir_unpack_64_2x32(&rb, nir_bcsel(&rb, has_hit, trav.prim_addr, z64));
 +         nir_def *tlas_u = nir_unpack_64_2x32(&rb, accel);
-+
 +         nir_def *comps[16] = {
-+            meta, sbt_idx, t_out, pid, gid, iid, icid,
++            meta, sbt_idx, nir_bcsel(&rb, has_hit, trav.t, tmax_v),
++            nir_bcsel(&rb, has_hit, trav.prim_id, z1),
++            nir_bcsel(&rb, has_hit, trav.geom_id, z1),
++            nir_bcsel(&rb, has_hit, trav.inst_id, z1),
++            nir_bcsel(&rb, has_hit, trav.inst_custom_idx, z1),
 +            nir_channel(&rb, ia, 0), nir_channel(&rb, ia, 1),
 +            nir_channel(&rb, pa, 0), nir_channel(&rb, pa, 1),
 +            nir_channel(&rb, tlas_u, 0), nir_channel(&rb, tlas_u, 1),
@@ -24158,7 +25354,8 @@ index 0000000..f31d4c8
 +         continue;
 +      }
 +
-+      /* rt_trace_ray */
++      /* rt_trace_ray / rt_ho_trace_ray -> jump to single shared trav_pc */
++      bool is_ho_trace = (intr->intrinsic == nir_intrinsic_rt_ho_trace_ray);
 +      nir_def *accel = intr->src[0].ssa;
 +      nir_def *rflags = intr->src[1].ssa;
 +      nir_def *cmask = intr->src[2].ssa;
@@ -24176,119 +25373,26 @@ index 0000000..f31d4c8
 +      if (st->create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_AABBS_BIT_KHR)
 +         rflags = nir_ior_imm(&rb, rflags, SpvRayFlagsSkipAABBsKHRMask);
 +
++      nir_store_var(&rb, st->trav_accel, accel, 0x1);
 +      nir_store_var(&rb, st->ray_flags, rflags, 0x1);
 +      nir_store_var(&rb, st->cull_mask, cmask, 0x1);
 +      nir_store_var(&rb, st->world_origin, worig, 0x7);
 +      nir_store_var(&rb, st->tmin, tmin_v, 0x1);
 +      nir_store_var(&rb, st->world_direction, wdir, 0x7);
++      nir_store_var(&rb, st->tmax, tmax_v, 0x1);
++      nir_store_var(&rb, st->trav_sbt_off, sbt_off, 0x1);
++      nir_store_var(&rb, st->trav_sbt_stride, sbt_stride, 0x1);
++      nir_store_var(&rb, st->trav_miss_idx, miss_idx, 0x1);
++      nir_store_var(&rb, st->trav_ret_pc, nir_imm_int(&rb, ret_pc), 0x1);
++      nir_store_var(&rb, st->trav_preserve, nir_imm_int(&rb, preserve), 0x1);
++      nir_store_var(&rb, st->trav_payload_off, payload_off, 0x1);
++      nir_store_var(&rb, st->trav_caller_sp,
++                    nir_iadd_imm(&rb, nir_load_var(&rb, st->sp), preserve), 0x1);
++      nir_store_var(&rb, st->trav_is_ho, nir_imm_bool(&rb, is_ho_trace), 0x1);
 +      nir_store_var(&rb, st->ahit_payload_offset,
 +                    nir_iadd(&rb, nir_load_var(&rb, st->sp), payload_off), 0x1);
-+
-+      uint32_t max_isec_scratch = 0;
-+      for (uint32_t k = 0; k < st->pipeline->stage_count; k++) {
-+         if (st->pipeline->stages[k].stage == MESA_SHADER_INTERSECTION)
-+            max_isec_scratch = MAX2(max_isec_scratch, st->pipeline->stages[k].stack_size);
-+      }
-+
-+      st->cur_sbt_offset = sbt_off;
-+      st->cur_sbt_stride = sbt_stride;
-+      st->cur_caller_preserve = preserve;
-+      st->cur_isec_scratch = max_isec_scratch;
-+
-+      struct tu_rt_traversal_cbs cbs = {};
-+      cbs.run_any_hit = tu_rt_cb_any_hit;
-+      cbs.run_intersection = tu_rt_cb_intersection;
-+
-+      struct tu_rt_traversal_result trav = {};
-+      tu_nir_build_hw_ray_traversal(
-+         &rb, nir_var_function_temp, accel, rflags, cmask, worig, tmin_v,
-+         wdir, tmax_v, &cbs, st, &trav);
-+
-+      nir_def *cmd2 = nir_load_var(&rb, st->cmd2_iova);
-+      nir_def *has_hit = nir_ine_imm(&rb, trav.committed_type, 0);
-+      nir_def *skip_chit =
-+         nir_test_mask(&rb, rflags, SpvRayFlagsSkipClosestHitShaderKHRMask);
-+      nir_variable *callee_pc =
-+         nir_local_variable_create(impl, glsl_uint_type(), "trace_pc");
-+      nir_variable *callee_rec =
-+         nir_local_variable_create(impl, glsl_uint64_t_type(), "trace_rec");
-+      nir_store_var(&rb, callee_pc, nir_imm_int(&rb, 0), 0x1);
-+      nir_store_var(&rb, callee_rec, nir_imm_int64(&rb, 0), 0x1);
-+
-+      nir_push_if(&rb, has_hit);
-+      {
-+         nir_push_if(&rb, nir_inot(&rb, skip_chit));
-+         {
-+            nir_def *hit_base = NULL, *hit_size = NULL, *hit_stride = NULL;
-+            tu_load_sbt_table_info(
-+               &rb, cmd2, offsetof(VkTraceRaysIndirectCommand2KHR, hitShaderBindingTableAddress),
-+               &hit_base, &hit_size, &hit_stride);
-+
-+            nir_def *hit_idx = nir_iadd(
-+               &rb, nir_iadd(&rb, sbt_off, nir_imul(&rb, sbt_stride, trav.geom_id)),
-+               trav.sbt_offset);
-+            nir_def *chit_id = NULL, *rec_ptr = NULL;
-+            tu_lookup_sbt_entry(&rb, hit_base, hit_size, hit_stride, hit_idx,
-+                                &chit_id, NULL, NULL, &rec_ptr);
-+            nir_store_var(&rb, callee_rec, rec_ptr, 0x1);
-+            tu_emit_resolve_pc(&rb, st, MESA_SHADER_CLOSEST_HIT, chit_id, callee_pc);
-+
-+            nir_store_var(&rb, st->tmax, trav.t, 0x1);
-+            nir_store_var(&rb, st->prim_id, trav.prim_id, 0x1);
-+            nir_store_var(&rb, st->geom_id, trav.geom_id, 0x1);
-+            nir_store_var(&rb, st->inst_id, trav.inst_id, 0x1);
-+            nir_store_var(&rb, st->inst_custom_idx, trav.inst_custom_idx, 0x1);
-+            nir_store_var(&rb, st->hit_kind, trav.hit_kind, 0x1);
-+            nir_store_var(&rb, st->inst_addr, trav.inst_addr, 0x1);
-+            nir_store_var(&rb, st->prim_addr, trav.prim_addr, 0x1);
-+            for (unsigned k = 0; k < 8; k++)
-+               nir_store_var(&rb, st->hit_attribs[k], trav.hit_attribs[k], 0x1);
-+
-+            nir_def *wto_rows[3];
-+            for (unsigned r = 0; r < 3; r++) {
-+               wto_rows[r] = nir_load_global(
-+                  &rb, 4, 32,
-+                  nir_iadd_imm(&rb, trav.inst_addr,
-+                               offsetof(struct tu_instance_descriptor, wto_matrix.values) + r * 16),
-+                  .access = static_cast<gl_access_qualifier>(
-+                     ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER),
-+                  .align_mul = 16);
-+            }
-+            nir_store_var(&rb, st->obj_origin,
-+                          tu_nir_build_vec3_mat_mult(&rb, worig, wto_rows, true), 0x7);
-+            nir_store_var(&rb, st->obj_direction,
-+                          tu_nir_build_vec3_mat_mult(&rb, wdir, wto_rows, false), 0x7);
-+         }
-+         nir_pop_if(&rb, NULL);
-+      }
-+      nir_push_else(&rb, NULL);
-+      {
-+         nir_def *miss_base = NULL, *miss_size = NULL, *miss_stride = NULL;
-+         tu_load_sbt_table_info(
-+            &rb, cmd2, offsetof(VkTraceRaysIndirectCommand2KHR, missShaderBindingTableAddress),
-+            &miss_base, &miss_size, &miss_stride);
-+
-+         nir_def *miss_id = NULL, *rec_ptr = NULL;
-+         tu_lookup_sbt_entry(&rb, miss_base, miss_size, miss_stride, miss_idx,
-+                             &miss_id, NULL, NULL, &rec_ptr);
-+         nir_store_var(&rb, callee_rec, rec_ptr, 0x1);
-+         tu_emit_resolve_pc(&rb, st, MESA_SHADER_MISS, miss_id, callee_pc);
-+         nir_store_var(&rb, st->tmax, tmax_v, 0x1);
-+      }
-+      nir_pop_if(&rb, NULL);
-+
-+      nir_def *cpc = nir_load_var(&rb, callee_pc);
-+      nir_push_if(&rb, nir_ine_imm(&rb, cpc, 0));
-+      {
-+         tu_push_rt_call_frame_pc(&rb, st, ret_pc, preserve, payload_off,
-+                                  nir_load_var(&rb, callee_rec), cpc);
-+      }
-+      nir_push_else(&rb, NULL);
-+      {
-+         nir_store_var(&rb, st->pc, nir_imm_int(&rb, ret_pc), 0x1);
-+         nir_store_var(&rb, st->did_call, nir_imm_true(&rb), 0x1);
-+      }
-+      nir_pop_if(&rb, NULL);
++      nir_store_var(&rb, st->pc, nir_imm_int(&rb, st->trav_pc), 0x1);
++      nir_store_var(&rb, st->did_call, nir_imm_true(&rb), 0x1);
 +
 +      nir_instr_remove(&intr->instr);
 +   }
@@ -24388,8 +25492,26 @@ index 0000000..f31d4c8
 +   st.isec_terminate = nir_variable_create(cs, nir_var_shader_temp, glsl_bool_type(), "st_iterm");
 +   st.isec_best_t = nir_variable_create(cs, nir_var_shader_temp, glsl_float_type(), "st_ibt");
 +   st.isec_best_kind = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_ibk");
++   st.trav_accel = nir_variable_create(cs, nir_var_shader_temp, glsl_uint64_t_type(), "st_tacc");
++   st.trav_sbt_off = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_tso");
++   st.trav_sbt_stride = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_tss");
++   st.trav_miss_idx = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_tmi");
++   st.trav_ret_pc = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_trpc");
++   st.trav_preserve = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_tpres");
++   st.trav_payload_off = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_tpoff");
++   st.trav_caller_sp = nir_variable_create(cs, nir_var_shader_temp, glsl_uint_type(), "st_tcsp");
++   st.trav_is_ho = nir_variable_create(cs, nir_var_shader_temp, glsl_bool_type(), "st_tho");
++   for (unsigned v = 0; v < 3; v++)
++      st.ho_trace_res[v] = nir_variable_create(cs, nir_var_shader_temp, glsl_vector_type(GLSL_TYPE_UINT, 4), "st_hores");
++   st.allow_omm = dev->vk.enabled_extensions.KHR_opacity_micromap;
++   st.cur_isec_scratch = 0;
++   for (uint32_t k = 0; k < pipeline->stage_count; k++) {
++      if (pipeline->stages[k].stage == MESA_SHADER_INTERSECTION)
++         st.cur_isec_scratch = MAX2(st.cur_isec_scratch, pipeline->stages[k].stack_size);
++   }
 +
 +   st.next_pc = 1;
++   st.trav_pc = st.next_pc++;
 +   for (uint32_t i = 0; i < pipeline->stage_count; i++) {
 +      struct tu_rt_stage_info *s = &pipeline->stages[i];
 +      if (!tu_rt_stage_is_recursive(s->stage))
@@ -24523,6 +25645,152 @@ index 0000000..f31d4c8
 +               branch_depth++;
 +            }
 +         }
++         nir_if *trav_if = nir_push_if(&b, nir_ieq_imm(&b, cur_pc, st.trav_pc));
++         {
++            nir_def *accel = nir_load_var(&b, st.trav_accel);
++            nir_def *rflags = nir_load_var(&b, st.ray_flags);
++            nir_def *cmask = nir_load_var(&b, st.cull_mask);
++            nir_def *worig = nir_load_var(&b, st.world_origin);
++            nir_def *tmin_v = nir_load_var(&b, st.tmin);
++            nir_def *wdir = nir_load_var(&b, st.world_direction);
++            nir_def *tmax_v = nir_load_var(&b, st.tmax);
++            nir_def *sbt_off = nir_load_var(&b, st.trav_sbt_off);
++            nir_def *sbt_stride = nir_load_var(&b, st.trav_sbt_stride);
++            nir_def *miss_idx = nir_load_var(&b, st.trav_miss_idx);
++            nir_def *ret_pc_d = nir_load_var(&b, st.trav_ret_pc);
++            nir_def *preserve_d = nir_load_var(&b, st.trav_preserve);
++            nir_def *payload_off = nir_load_var(&b, st.trav_payload_off);
++
++            struct tu_rt_traversal_cbs cbs = {};
++            cbs.run_any_hit = tu_rt_cb_any_hit;
++            cbs.run_intersection = tu_rt_cb_intersection;
++
++            struct tu_rt_traversal_result trav = {};
++            tu_nir_build_hw_ray_traversal(
++               &b, nir_var_function_temp, accel, rflags, cmask, worig, tmin_v,
++               wdir, tmax_v, &cbs, &st, st.allow_omm, &trav);
++
++            nir_def *has_hit = nir_ine_imm(&b, trav.committed_type, 0);
++            nir_def *z1 = nir_imm_int(&b, 0);
++            nir_def *z64 = nir_imm_int64(&b, 0);
++
++            nir_push_if(&b, nir_load_var(&b, st.trav_is_ho));
++            {
++               for (unsigned k = 0; k < 8; k++)
++                  nir_store_var(&b, st.hit_attribs[k], nir_bcsel(&b, has_hit, trav.hit_attribs[k], z1), 0x1);
++               nir_def *state_val = nir_bcsel(&b, has_hit, nir_imm_int(&b, 1), nir_imm_int(&b, 2));
++               nir_def *hk = nir_bcsel(&b, has_hit, trav.hit_kind, z1);
++               nir_def *meta = nir_ior(&b, state_val, nir_ishl_imm(&b, nir_iand_imm(&b, hk, 0xffu), 8));
++               nir_def *hit_sbt = nir_iadd(&b, nir_iadd(&b, sbt_off, nir_imul(&b, sbt_stride, trav.geom_id)),
++                                           trav.sbt_offset);
++               nir_def *sbt_idx = nir_bcsel(&b, has_hit, hit_sbt, miss_idx);
++               nir_def *ia = nir_unpack_64_2x32(&b, nir_bcsel(&b, has_hit, trav.inst_addr, z64));
++               nir_def *pa = nir_unpack_64_2x32(&b, nir_bcsel(&b, has_hit, trav.prim_addr, z64));
++               nir_store_var(&b, st.ho_trace_res[0],
++                             nir_vec4(&b, meta, sbt_idx, nir_bcsel(&b, has_hit, trav.t, tmax_v),
++                                      nir_bcsel(&b, has_hit, trav.prim_id, z1)), 0xf);
++               nir_store_var(&b, st.ho_trace_res[1],
++                             nir_vec4(&b, nir_bcsel(&b, has_hit, trav.geom_id, z1),
++                                      nir_bcsel(&b, has_hit, trav.inst_id, z1),
++                                      nir_bcsel(&b, has_hit, trav.inst_custom_idx, z1),
++                                      nir_channel(&b, ia, 0)), 0xf);
++               nir_store_var(&b, st.ho_trace_res[2],
++                             nir_vec4(&b, nir_channel(&b, ia, 1),
++                                      nir_channel(&b, pa, 0),
++                                      nir_channel(&b, pa, 1),
++                                      z1), 0x7);
++               nir_store_var(&b, st.pc, ret_pc_d, 0x1);
++               nir_store_var(&b, st.did_call, nir_imm_true(&b), 0x1);
++            }
++            nir_push_else(&b, NULL);
++            {
++               nir_def *cmd2 = nir_load_var(&b, st.cmd2_iova);
++               nir_def *skip_chit =
++                  nir_test_mask(&b, rflags, SpvRayFlagsSkipClosestHitShaderKHRMask);
++               nir_variable *callee_pc =
++                  nir_local_variable_create(nir_shader_get_entrypoint(cs), glsl_uint_type(), "trace_pc");
++               nir_variable *callee_rec =
++                  nir_local_variable_create(nir_shader_get_entrypoint(cs), glsl_uint64_t_type(), "trace_rec");
++               nir_store_var(&b, callee_pc, z1, 0x1);
++               nir_store_var(&b, callee_rec, z64, 0x1);
++
++               nir_push_if(&b, has_hit);
++               {
++                  nir_push_if(&b, nir_inot(&b, skip_chit));
++                  {
++                     nir_def *hit_base = NULL, *hit_size = NULL, *hit_stride = NULL;
++                     tu_load_sbt_table_info(
++                        &b, cmd2, offsetof(VkTraceRaysIndirectCommand2KHR, hitShaderBindingTableAddress),
++                        &hit_base, &hit_size, &hit_stride);
++                     nir_def *hit_idx = nir_iadd(
++                        &b, nir_iadd(&b, sbt_off, nir_imul(&b, sbt_stride, trav.geom_id)),
++                        trav.sbt_offset);
++                     nir_def *chit_id = NULL, *rec_ptr = NULL;
++                     tu_lookup_sbt_entry(&b, hit_base, hit_size, hit_stride, hit_idx,
++                                         &chit_id, NULL, NULL, &rec_ptr);
++                     nir_store_var(&b, callee_rec, rec_ptr, 0x1);
++                     tu_emit_resolve_pc(&b, &st, MESA_SHADER_CLOSEST_HIT, chit_id, callee_pc);
++
++                     nir_store_var(&b, st.tmax, trav.t, 0x1);
++                     nir_store_var(&b, st.prim_id, trav.prim_id, 0x1);
++                     nir_store_var(&b, st.geom_id, trav.geom_id, 0x1);
++                     nir_store_var(&b, st.inst_id, trav.inst_id, 0x1);
++                     nir_store_var(&b, st.inst_custom_idx, trav.inst_custom_idx, 0x1);
++                     nir_store_var(&b, st.hit_kind, trav.hit_kind, 0x1);
++                     nir_store_var(&b, st.inst_addr, trav.inst_addr, 0x1);
++                     nir_store_var(&b, st.prim_addr, trav.prim_addr, 0x1);
++                     for (unsigned k = 0; k < 8; k++)
++                        nir_store_var(&b, st.hit_attribs[k], trav.hit_attribs[k], 0x1);
++
++                     nir_def *wto_rows[3];
++                     for (unsigned r = 0; r < 3; r++) {
++                        wto_rows[r] = nir_load_global(
++                           &b, 4, 32,
++                           nir_iadd_imm(&b, trav.inst_addr,
++                                        offsetof(struct tu_instance_descriptor, wto_matrix.values) + r * 16),
++                           .access = static_cast<gl_access_qualifier>(
++                              ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER),
++                           .align_mul = 16);
++                     }
++                     nir_store_var(&b, st.obj_origin,
++                                   tu_nir_build_vec3_mat_mult(&b, worig, wto_rows, true), 0x7);
++                     nir_store_var(&b, st.obj_direction,
++                                   tu_nir_build_vec3_mat_mult(&b, wdir, wto_rows, false), 0x7);
++                  }
++                  nir_pop_if(&b, NULL);
++               }
++               nir_push_else(&b, NULL);
++               {
++                  nir_def *miss_base = NULL, *miss_size = NULL, *miss_stride = NULL;
++                  tu_load_sbt_table_info(
++                     &b, cmd2, offsetof(VkTraceRaysIndirectCommand2KHR, missShaderBindingTableAddress),
++                     &miss_base, &miss_size, &miss_stride);
++                  nir_def *miss_id = NULL, *rec_ptr = NULL;
++                  tu_lookup_sbt_entry(&b, miss_base, miss_size, miss_stride, miss_idx,
++                                      &miss_id, NULL, NULL, &rec_ptr);
++                  nir_store_var(&b, callee_rec, rec_ptr, 0x1);
++                  tu_emit_resolve_pc(&b, &st, MESA_SHADER_MISS, miss_id, callee_pc);
++                  nir_store_var(&b, st.tmax, tmax_v, 0x1);
++               }
++               nir_pop_if(&b, NULL);
++
++               nir_def *cpc = nir_load_var(&b, callee_pc);
++               nir_push_if(&b, nir_ine_imm(&b, cpc, 0));
++               {
++                  tu_push_rt_call_frame_pc_dyn(&b, &st, ret_pc_d, preserve_d, payload_off,
++                                               nir_load_var(&b, callee_rec), cpc);
++               }
++               nir_push_else(&b, NULL);
++               {
++                  nir_store_var(&b, st.pc, ret_pc_d, 0x1);
++                  nir_store_var(&b, st.did_call, nir_imm_true(&b), 0x1);
++               }
++               nir_pop_if(&b, NULL);
++            }
++            nir_pop_if(&b, NULL);
++         }
++         nir_push_else(&b, trav_if);
++         branch_depth++;
 +         nir_store_var(&b, st.pc, nir_imm_int(&b, 0), 0x1);
 +         while (branch_depth--)
 +            nir_pop_if(&b, NULL);
@@ -25902,7 +27170,7 @@ index c69e114..ade2f07 100644
                                 VK_OBJECT_TYPE_SAMPLER)
  
 diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
-index c383d49..c0c255a 100644
+index c383d49..9e298b3 100644
 --- a/src/freedreno/vulkan/tu_shader.cc
 +++ b/src/freedreno/vulkan/tu_shader.cc
 @@ -7,11 +7,16 @@
@@ -26780,13 +28048,14 @@ index c383d49..c0c255a 100644
     if (dev->physical_device->compiler_options.compute_round_robin) {
        nir->info.occupancy_bounded_workgroup_fairness = true;
     }
-@@ -265,7 +1076,16 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -265,7 +1076,17 @@ tu_spirv_to_nir(struct tu_device *dev,
     if (nir->info.ray_queries > 0) {
        NIR_PASS(_, nir, nir_opt_ray_queries);
        NIR_PASS(_, nir, nir_opt_ray_query_ranges);
 -      NIR_PASS(_, nir, tu_nir_lower_ray_queries);
 +   }
-+   NIR_PASS(_, nir, tu_nir_lower_ray_queries);
++   NIR_PASS(_, nir, tu_nir_lower_ray_queries,
++            dev->vk.enabled_extensions.KHR_opacity_micromap);
 +
 +   if (mesa_shader_stage_uses_workgroup(nir->info.stage) &&
 +       nir->info.cs.has_cooperative_matrix) {
@@ -26798,7 +28067,7 @@ index c383d49..c0c255a 100644
     }
  
     NIR_PASS(_, nir, nir_lower_var_copies);
-@@ -276,11 +1096,31 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -276,11 +1097,31 @@ tu_spirv_to_nir(struct tu_device *dev,
     NIR_PASS(_, nir, nir_opt_combine_stores, nir_var_all);
  
     NIR_PASS(_, nir, nir_lower_system_values);
@@ -26830,7 +28099,7 @@ index c383d49..c0c255a 100644
     struct ir3_optimize_options optimize_options = {};
     ir3_optimize_loop(dev->compiler, &optimize_options, nir);
  
-@@ -294,6 +1134,8 @@ tu_spirv_to_nir(struct tu_device *dev,
+@@ -294,6 +1135,8 @@ tu_spirv_to_nir(struct tu_device *dev,
        tu_nir_lower_softfloat32(dev, nir);
     }
  
@@ -26839,7 +28108,7 @@ index c383d49..c0c255a 100644
     if (nir->info.bit_sizes_float & 64) {
        tu_nir_lower_softfloat64(dev, nir);
     }
-@@ -770,10 +1612,50 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+@@ -770,10 +1613,50 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
           const_allocs->consts[IR3_CONST_ALLOC_PUSH_CONSTS].offset_vec4);
        return true;
  
@@ -26890,7 +28159,7 @@ index c383d49..c0c255a 100644
     case nir_intrinsic_vulkan_resource_index:
        lower_vulkan_resource_index(dev, b, instr, shader, layout);
        return true;
-@@ -800,6 +1682,25 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+@@ -800,6 +1683,25 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
        lower_image_deref(dev, b, instr, shader, layout);
        return true;
  
@@ -26916,7 +28185,7 @@ index c383d49..c0c255a 100644
     case nir_intrinsic_load_frag_size_ir3:
     case nir_intrinsic_load_frag_offset_ir3:
     case nir_intrinsic_load_gmem_frag_scale_ir3:
-@@ -837,14 +1738,29 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+@@ -837,14 +1739,29 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
        return true;
     }
     case nir_intrinsic_load_frag_invocation_count:
@@ -26951,7 +28220,7 @@ index c383d49..c0c255a 100644
        nir_def *result =
           ir3_load_driver_ubo(b, 1, &shader->const_state.fdm_ubo,
                               offset - IR3_DP_FS_DYNAMIC);
-@@ -980,7 +1896,8 @@ lower_tex_immutable(struct tu_device *dev,
+@@ -980,7 +1897,8 @@ lower_tex_immutable(struct tu_device *dev,
                      nir_tex_instr *tex)
  {
     int deref_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
@@ -26961,7 +28230,7 @@ index c383d49..c0c255a 100644
     nir_deref_instr *deref = nir_src_as_deref(tex->src[deref_src_idx].src);
  
     nir_variable *var = nir_deref_instr_get_variable(deref);
-@@ -1058,6 +1975,30 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
+@@ -1058,6 +1976,30 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
                                           &descriptor_valid);
        nir_src_rewrite(&tex->src[sampler_src_idx].src, bindless);
        tex->src[sampler_src_idx].src_type = ref ? nir_tex_src_sampler_2_handle : nir_tex_src_sampler_handle;
@@ -26992,7 +28261,7 @@ index c383d49..c0c255a 100644
     }
  
     int tex_src_idx = nir_tex_instr_src_index(tex, ref ? nir_tex_src_texture_2_deref : nir_tex_src_texture_deref);
-@@ -1073,6 +2014,16 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
+@@ -1073,6 +2015,16 @@ lower_tex_impl(nir_builder *b, nir_tex_instr *tex, struct tu_device *dev,
        /* for the input attachment case: */
        if (!nir_def_is_intrinsic(bindless))
           tex->src[tex_src_idx].src_type = nir_tex_src_texture_offset;
@@ -27009,7 +28278,7 @@ index c383d49..c0c255a 100644
     }
  
     if (dev->physical_device->compiler_options.enable_texel_buffer_emulation &&
-@@ -1128,25 +2079,30 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
+@@ -1128,25 +2080,30 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
     unsigned offset_range = 1;
     int offset_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset);
     int handle_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
@@ -27054,7 +28323,7 @@ index c383d49..c0c255a 100644
        }
     }
  
-@@ -1165,7 +2121,10 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
+@@ -1165,7 +2122,10 @@ lower_input_attachment(nir_builder *b, nir_tex_instr *tex,
     else
        nir_tex_instr_add_src(tex, nir_tex_src_texture_offset, handle);
  
@@ -27066,7 +28335,7 @@ index c383d49..c0c255a 100644
     tex->texture_index = 0;
  
     return true;
-@@ -1524,6 +2483,12 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
+@@ -1524,6 +2484,12 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
      * To not rely on undefined behaviour, we will always allocate enough space
      * to upload driver params.
      */
@@ -27079,7 +28348,7 @@ index c383d49..c0c255a 100644
     if (shader->info.stage == MESA_SHADER_VERTEX) {
        uint32_t num_driver_params =
           ir3_nir_scan_driver_consts(dev->compiler, shader, ir3_key);
-@@ -1655,15 +2620,40 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
+@@ -1655,15 +2621,40 @@ tu_lower_io(nir_shader *shader, struct tu_device *dev,
  
     ir3_const_alloc(const_allocs, IR3_CONST_ALLOC_INLINE_UNIFORM_ADDRS, ldgk_consts, 1);
  
@@ -27126,7 +28395,7 @@ index c383d49..c0c255a 100644
        }
  
        if (!dev->compiler->info->props.load_shader_consts_via_preamble) {
-@@ -2177,6 +3167,8 @@ tu6_emit_xs(struct tu_crb &crb,
+@@ -2177,6 +3168,8 @@ tu6_emit_xs(struct tu_crb &crb,
           case MESA_SHADER_FRAGMENT:
              crb.add(A6XX_SP_PS_BASE());
              break;
@@ -27135,7 +28404,7 @@ index c383d49..c0c255a 100644
           case MESA_SHADER_COMPUTE:
              crb.add(A6XX_SP_CS_BASE());
              break;
-@@ -2306,6 +3298,8 @@ tu6_emit_xs(struct tu_crb &crb,
+@@ -2306,6 +3299,8 @@ tu6_emit_xs(struct tu_crb &crb,
  
        break;
  
@@ -27144,7 +28413,7 @@ index c383d49..c0c255a 100644
     case MESA_SHADER_COMPUTE:
        thrsz = device->physical_device->info->props.supports_double_threadsize
                   ? thrsz
-@@ -2445,7 +3439,7 @@ tu6_emit_xs_constants(
+@@ -2445,7 +3440,7 @@ tu6_emit_xs_constants(
  }
  
  template <chip CHIP>
@@ -27153,7 +28422,7 @@ index c383d49..c0c255a 100644
  tu6_emit_cs_config(struct tu_cs *cs,
                     const struct ir3_shader_variant *v,
                     const struct tu_pvtmem_config *pvtmem,
-@@ -2461,9 +3455,9 @@ tu6_emit_cs_config(struct tu_cs *cs,
+@@ -2461,9 +3456,9 @@ tu6_emit_cs_config(struct tu_cs *cs,
  
        tu6_emit_shared_consts_enable<CHIP>(crb, shared_consts_enable);
        tu6_emit_xs_config<CHIP>(crb, { .cs = v });
@@ -27165,7 +28434,7 @@ index c383d49..c0c255a 100644
  
     tu_crb crb = cs->crb(0);
  
-@@ -2514,7 +3508,8 @@ tu6_emit_cs_config(struct tu_cs *cs,
+@@ -2514,7 +3509,8 @@ tu6_emit_cs_config(struct tu_cs *cs,
                                    .threadsize = thrsz));
        }
     } else {
@@ -27175,7 +28444,7 @@ index c383d49..c0c255a 100644
  
        crb.add(A6XX_SP_CS_WIE_CNTL_0(.wgidconstid = work_group_id,
                                      .wgsizeconstid = regid(63, 0),
-@@ -2530,6 +3525,7 @@ tu6_emit_cs_config(struct tu_cs *cs,
+@@ -2530,6 +3526,7 @@ tu6_emit_cs_config(struct tu_cs *cs,
        crb.add(SP_CS_HYSTERESIS(CHIP, 0)); // Sometimes is 0x08000000
     }
  }
@@ -27183,7 +28452,7 @@ index c383d49..c0c255a 100644
  
  #define TU6_EMIT_VFD_DEST_MAX_DWORDS (MAX_VERTEX_ATTRIBS + 2)
  
-@@ -2813,6 +3809,35 @@ tu6_emit_fs_inputs(struct tu_cs *cs, const struct ir3_shader_variant *fs)
+@@ -2813,6 +3810,35 @@ tu6_emit_fs_inputs(struct tu_cs *cs, const struct ir3_shader_variant *fs)
                    .varying = fs && fs->total_in, .viewidloc = viewid_loc));
  }
  
@@ -27219,7 +28488,7 @@ index c383d49..c0c255a 100644
  template <chip CHIP>
  static void
  tu6_emit_fs_outputs(struct tu_cs *cs,
-@@ -3102,7 +4127,7 @@ tu6_emit_variant(struct tu_cs *cs,
+@@ -3102,7 +4128,7 @@ tu6_emit_variant(struct tu_cs *cs,
                   uint32_t view_mask,
                   uint64_t binary_iova)
  {
@@ -27228,7 +28497,7 @@ index c383d49..c0c255a 100644
        tu6_emit_cs_config<CHIP>(cs, xs, pvtmem_config, binary_iova);
        return;
     }
-@@ -3241,6 +4266,10 @@ tu_upload_shader(struct tu_device *dev,
+@@ -3241,6 +4267,10 @@ tu_upload_shader(struct tu_device *dev,
     const unsigned xs_size = 128;
     const unsigned vpc_size = 64 + (v->stream_output.num_outputs != 0 ? 256 : 0);
  
@@ -27239,7 +28508,7 @@ index c383d49..c0c255a 100644
     for (auto& variant : {v, binning, safe_const, safe_const_binning}) {
        if (variant) {
           size += xs_size + tu_xs_get_additional_cs_size_dwords(variant);
-@@ -3269,7 +4298,8 @@ tu_upload_shader(struct tu_device *dev,
+@@ -3269,7 +4299,8 @@ tu_upload_shader(struct tu_device *dev,
     /* Shader stages that don't expose private memory are not expected to benefit
      * as much from per-wave layout.
      */
@@ -27249,7 +28518,7 @@ index c383d49..c0c255a 100644
        perf_debug(dev, "falling back to per-fiber pvtmem layout");
  
     if (v->binning) {
-@@ -3303,9 +4333,22 @@ tu_upload_shader(struct tu_device *dev,
+@@ -3303,9 +4334,22 @@ tu_upload_shader(struct tu_device *dev,
     TU_RMV(cmd_buffer_suballoc_bo_create, dev, &shader->bo);
     tu_cs_init_suballoc(&shader->cs, dev, &shader->bo);
  
@@ -27272,7 +28541,7 @@ index c383d49..c0c255a 100644
     uint64_t safe_const_binning_iova = tu_upload_variant(&shader->cs, safe_const_binning);
  
     struct tu_cs sub_cs;
-@@ -3421,10 +4464,12 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
+@@ -3421,10 +4465,12 @@ tu_shader_init(struct tu_device *dev, const void *key_data, size_t key_size)
                                   &tu_shader_ops, obj_key_data, key_size);
  
     shader->const_state.fdm_ubo.idx = -1;
@@ -27285,7 +28554,7 @@ index c383d49..c0c255a 100644
  
     for (unsigned i = 0; i < MAX_SETS; i++)
        shader->dynamic_descriptor_sizes[i] = -1;
-@@ -3442,6 +4487,18 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
+@@ -3442,6 +4488,18 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
     io.u8(shader->active_desc_sets);
     io.boolean(shader->per_layer_viewport);
  
@@ -27304,7 +28573,7 @@ index c383d49..c0c255a 100644
     io.variant(shader->variant);
  
     uint8_t has_safe_const;
-@@ -3458,6 +4515,12 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
+@@ -3458,6 +4516,12 @@ tu_shader_cache_process_blob(IO &io, struct tu_shader *shader)
     case MESA_SHADER_FRAGMENT:
        io.bytes(&shader->fs, sizeof(shader->fs));
        break;
@@ -27317,7 +28586,7 @@ index c383d49..c0c255a 100644
     default:
        break;
     }
-@@ -3500,6 +4563,26 @@ tu_shader_deserialize(struct vk_pipeline_cache *cache,
+@@ -3500,6 +4564,26 @@ tu_shader_deserialize(struct vk_pipeline_cache *cache,
     return &shader->base;
  }
  
@@ -27344,7 +28613,7 @@ index c383d49..c0c255a 100644
  void
  tu_lower_nir(struct tu_device *dev,
               nir_shader *nir,
-@@ -3507,13 +4590,19 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3507,13 +4591,19 @@ tu_lower_nir(struct tu_device *dev,
               const struct ir3_shader_key *ir3_key,
               struct tu_shader_info *info)
  {
@@ -27365,7 +28634,7 @@ index c383d49..c0c255a 100644
  
     if (nir->info.stage == MESA_SHADER_FRAGMENT) {
        const nir_input_attachment_options att_options = {
-@@ -3555,7 +4644,7 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3555,7 +4645,7 @@ tu_lower_nir(struct tu_device *dev,
     NIR_PASS(_, nir, tu_nir_lower_fdm, &fdm_options);
  
     if (nir->info.stage != MESA_SHADER_FRAGMENT &&
@@ -27374,7 +28643,7 @@ index c383d49..c0c255a 100644
         !key->multiview_mask &&
         key->fdm_per_layer) {
        NIR_PASS(_, nir, tu_nir_lower_layered_fdm, &info->per_layer_viewport);
-@@ -3565,6 +4654,7 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3565,6 +4655,7 @@ tu_lower_nir(struct tu_device *dev,
      * dEQP-VK.memory_model.message_passing.ext.u32.coherent.fence_atomic.atomicwrite.device.payload_local.image.guard_local.buffer.vert
      */
  
@@ -27382,7 +28651,7 @@ index c383d49..c0c255a 100644
     NIR_PASS(_, nir, nir_opt_acquire_release_barriers, SCOPE_QUEUE_FAMILY);
  
     /* This needs to happen before multiview lowering which rewrites store
-@@ -3623,11 +4713,19 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3623,11 +4714,19 @@ tu_lower_nir(struct tu_device *dev,
     NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global,
              nir_address_format_64bit_global_32bit_offset);
  
@@ -27403,7 +28672,7 @@ index c383d49..c0c255a 100644
  
        if (nir->info.zero_initialize_shared_memory && nir->info.shared_size > 0) {
           const unsigned chunk_size = 16; /* max single store size */
-@@ -3641,8 +4739,17 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3641,8 +4740,17 @@ tu_lower_nir(struct tu_device *dev,
                    chunk_size);
        }
  
@@ -27422,7 +28691,7 @@ index c383d49..c0c255a 100644
        };
        NIR_PASS(_, nir, nir_lower_compute_system_values,
                 &compute_sysval_options);
-@@ -3675,12 +4782,421 @@ tu_lower_nir(struct tu_device *dev,
+@@ -3675,12 +4783,421 @@ tu_lower_nir(struct tu_device *dev,
        NIR_PASS(_, nir, nir_lower_mem_access_bit_sizes, &options);
     }
  
@@ -27845,7 +29114,7 @@ index c383d49..c0c255a 100644
  VkResult
  tu_shader_create(struct tu_device *dev,
                   struct tu_shader **shader_out,
-@@ -3699,6 +5215,28 @@ tu_shader_create(struct tu_device *dev,
+@@ -3699,6 +5216,28 @@ tu_shader_create(struct tu_device *dev,
        return VK_ERROR_OUT_OF_HOST_MEMORY;
  
     shader->per_layer_viewport = info->per_layer_viewport;
@@ -27874,7 +29143,7 @@ index c383d49..c0c255a 100644
  
     if (nir->info.stage == MESA_SHADER_FRAGMENT &&
         key->fdm_per_layer) {
-@@ -3723,7 +5261,40 @@ tu_shader_create(struct tu_device *dev,
+@@ -3723,7 +5262,40 @@ tu_shader_create(struct tu_device *dev,
              key->read_only_input_attachments, key->dynamic_renderpass,
              &const_allocs);
  
@@ -27915,7 +29184,7 @@ index c383d49..c0c255a 100644
  
     struct ir3_shader_nir_options nir_options;
     init_ir3_nir_options(&nir_options, key);
-@@ -3733,6 +5304,18 @@ tu_shader_create(struct tu_device *dev,
+@@ -3733,6 +5305,18 @@ tu_shader_create(struct tu_device *dev,
     /* This has to happen after finalizing, so that we know the final bitsize
      * after vectorizing.
      */
@@ -27934,7 +29203,7 @@ index c383d49..c0c255a 100644
     NIR_PASS(_, nir, tu_nir_lower_ssbo_descriptor, dev);
  
     if (dev->physical_device->compiler_options.enable_ssbo_emulation) {
-@@ -3761,6 +5344,13 @@ tu_shader_create(struct tu_device *dev,
+@@ -3761,6 +5345,13 @@ tu_shader_create(struct tu_device *dev,
        .nir_options = nir_options,
     };
  
@@ -27948,7 +29217,7 @@ index c383d49..c0c255a 100644
     struct ir3_shader *ir3_shader =
        ir3_shader_from_nir(dev->compiler, nir, &options);
  
-@@ -3820,9 +5410,14 @@ tu_shader_create(struct tu_device *dev,
+@@ -3820,9 +5411,14 @@ tu_shader_create(struct tu_device *dev,
        const struct ir3_shader_variant *fs = shader->variant;
        shader->fs.sample_shading = fs->sample_shading;
        shader->fs.has_fdm = key->fragment_density_map;
@@ -27964,7 +29233,7 @@ index c383d49..c0c255a 100644
           shader->fs.lrz.status = TU_LRZ_FORCE_DISABLE_LRZ;
        /* FDM isn't compatible with LRZ, because the LRZ image uses the original
         * resolution and we would need to use the low resolution.
-@@ -3833,6 +5428,7 @@ tu_shader_create(struct tu_device *dev,
+@@ -3833,6 +5429,7 @@ tu_shader_create(struct tu_device *dev,
        if (key->fragment_density_map && dev->physical_device->info->chip < 7)
           shader->fs.lrz.status = TU_LRZ_FORCE_DISABLE_LRZ;
        if (!fs->fs.early_fragment_tests &&
@@ -27972,7 +29241,7 @@ index c383d49..c0c255a 100644
            (fs->no_earlyz || fs->writes_stencilref)) {
           shader->fs.lrz.force_late_z = true;
        }
-@@ -3866,16 +5462,18 @@ tu_link_shaders(struct tu_device *dev,
+@@ -3866,16 +5463,18 @@ tu_link_shaders(struct tu_device *dev,
                  nir_shader **shaders,
                  unsigned shaders_count)
  {
@@ -27993,7 +29262,7 @@ index c383d49..c0c255a 100644
  
     nir_opt_varyings_bulk(link_shaders, link_shaders_count, true, UINT32_MAX,
                           UINT32_MAX, link_opts, dev->compiler, NULL);
-@@ -3925,11 +5523,11 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3925,11 +5524,11 @@ tu_compile_shaders(struct tu_device *device,
                     VkPipelineCreationFeedback *stage_feedbacks)
  {
     struct ir3_shader_key ir3_key = {};
@@ -28007,7 +29276,7 @@ index c383d49..c0c255a 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        const VkPipelineShaderStageCreateInfo *stage_info = stage_infos[stage];
        if (!stage_info)
-@@ -3938,7 +5536,8 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3938,7 +5537,8 @@ tu_compile_shaders(struct tu_device *device,
        int64_t stage_start = os_time_get_nano();
  
        nir[stage] = tu_spirv_to_nir(device, mem_ctx, pipeline_flags,
@@ -28017,7 +29286,7 @@ index c383d49..c0c255a 100644
        if (!nir[stage]) {
           result = VK_ERROR_OUT_OF_HOST_MEMORY;
           goto fail;
-@@ -3958,7 +5557,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3958,7 +5558,7 @@ tu_compile_shaders(struct tu_device *device,
      */
     if (!device->physical_device->info->props.has_hw_multiview) {
        for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
@@ -28026,7 +29295,7 @@ index c383d49..c0c255a 100644
             stage = static_cast<mesa_shader_stage>(stage + 1)) {
           if (keys[stage].multiview_mask) {
              ir3_key.sw_multiview = true;
-@@ -3969,7 +5568,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3969,7 +5569,7 @@ tu_compile_shaders(struct tu_device *device,
  
     if (nir_initial_disasm) {
        for (mesa_shader_stage stage = MESA_SHADER_VERTEX;
@@ -28035,7 +29304,7 @@ index c383d49..c0c255a 100644
             stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -3979,7 +5578,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3979,7 +5579,7 @@ tu_compile_shaders(struct tu_device *device,
        }
     }
  
@@ -28044,7 +29313,7 @@ index c383d49..c0c255a 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -3991,11 +5590,25 @@ tu_compile_shaders(struct tu_device *device,
+@@ -3991,11 +5591,25 @@ tu_compile_shaders(struct tu_device *device,
        stage_feedbacks[stage].duration += os_time_get_nano() - stage_start;
     }
  
@@ -28072,7 +29341,7 @@ index c383d49..c0c255a 100644
           if (!nir[stage])
              continue;
  
-@@ -4031,7 +5644,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4031,7 +5645,7 @@ tu_compile_shaders(struct tu_device *device,
        ir3_key.tessellation = tu6_get_tessmode(tes);
     }
  
@@ -28081,7 +29350,7 @@ index c383d49..c0c255a 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (!nir[stage])
           continue;
-@@ -4053,19 +5666,47 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4053,19 +5667,47 @@ tu_compile_shaders(struct tu_device *device,
     if (nir[MESA_SHADER_TESS_CTRL] && !nir[MESA_SHADER_FRAGMENT])
        ir3_key.tcs_store_primid = true;
  
@@ -28131,7 +29400,7 @@ index c383d49..c0c255a 100644
                                  &info[stage],
                                  &ir3_key, shader_blake3, sizeof(shader_blake3),
                                  layout, !!nir_initial_disasm);
-@@ -4083,7 +5724,7 @@ tu_compile_shaders(struct tu_device *device,
+@@ -4083,7 +5725,7 @@ tu_compile_shaders(struct tu_device *device,
  fail:
     ralloc_free(mem_ctx);
  
@@ -28140,7 +29409,7 @@ index c383d49..c0c255a 100644
          stage = static_cast<mesa_shader_stage>(stage + 1)) {
        if (shaders[stage]) {
           tu_shader_destroy(device, shaders[stage]);
-@@ -4209,6 +5850,39 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
+@@ -4209,6 +5851,39 @@ tu_empty_fs_create(struct tu_device *dev, struct tu_shader **shader,
     return tu_upload_shader(dev, *shader);
  }
  
@@ -28180,7 +29449,7 @@ index c383d49..c0c255a 100644
  VkResult
  tu_init_empty_shaders(struct tu_device *dev)
  {
-@@ -4234,6 +5908,10 @@ tu_init_empty_shaders(struct tu_device *dev)
+@@ -4234,6 +5909,10 @@ tu_init_empty_shaders(struct tu_device *dev)
     if (result != VK_SUCCESS)
        goto out;
  
@@ -28191,7 +29460,7 @@ index c383d49..c0c255a 100644
     return VK_SUCCESS;
  
  out:
-@@ -4247,6 +5925,8 @@ out:
+@@ -4247,6 +5926,8 @@ out:
        vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs->base);
     if (dev->empty_fs_fdm)
        vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs_fdm->base);
@@ -28200,7 +29469,7 @@ index c383d49..c0c255a 100644
     return result;
  }
  
-@@ -4258,6 +5938,7 @@ tu_destroy_empty_shaders(struct tu_device *dev)
+@@ -4258,6 +5939,7 @@ tu_destroy_empty_shaders(struct tu_device *dev)
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_gs->base);
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs->base);
     vk_pipeline_cache_object_unref(&dev->vk, &dev->empty_fs_fdm->base);
@@ -28208,7 +29477,7 @@ index c383d49..c0c255a 100644
  }
  
  void
-@@ -4274,6 +5955,8 @@ tu_shader_destroy(struct tu_device *dev,
+@@ -4274,6 +5956,8 @@ tu_shader_destroy(struct tu_device *dev,
     if (shader->pvtmem_bo)
        tu_bo_finish(dev, shader->pvtmem_bo);
  
@@ -28218,7 +29487,7 @@ index c383d49..c0c255a 100644
        ralloc_free(const_cast<struct ir3_shader_variant *>(shader->variant));
     if (shader->safe_const_variant)
 diff --git a/src/freedreno/vulkan/tu_shader.h b/src/freedreno/vulkan/tu_shader.h
-index 168dba6..2b230c8 100644
+index 168dba6..e16cad3 100644
 --- a/src/freedreno/vulkan/tu_shader.h
 +++ b/src/freedreno/vulkan/tu_shader.h
 @@ -12,6 +12,8 @@
@@ -28378,11 +29647,11 @@ index 168dba6..2b230c8 100644
  };
  
  extern const struct vk_pipeline_cache_object_ops tu_shader_ops;
-@@ -172,19 +263,121 @@ tu_nir_lower_multiview_sw_vs(nir_shader *nir);
- bool
+@@ -173,18 +264,121 @@ bool
  tu_nir_lower_multiview_sw_fs(nir_shader *nir);
  
-+bool
+ bool
+-tu_nir_lower_ray_queries(nir_shader *nir);
 +tu_nir_lower_cooperative_matrix(nir_shader *nir,
 +                                unsigned subgroup_size,
 +                                bool has_bffmad_mixed_ir3);
@@ -28455,11 +29724,12 @@ index 168dba6..2b230c8 100644
 +                              nir_def *tmax,
 +                              const struct tu_rt_traversal_cbs *cbs,
 +                              void *cb_data,
++                              bool allow_omm,
 +                              struct tu_rt_traversal_result *out);
 +
- bool
- tu_nir_lower_ray_queries(nir_shader *nir);
- 
++bool
++tu_nir_lower_ray_queries(nir_shader *nir, bool allow_omm);
++
 +bool
 +tu_nir_lower_mesh_shader(nir_shader *nir,
 +                         struct tu_device *dev,
@@ -28472,7 +29742,7 @@ index 168dba6..2b230c8 100644
 +                   const struct ir3_shader_variant *v,
 +                   const struct tu_pvtmem_config *pvtmem,
 +                   uint64_t binary_iova);
-+
+ 
  bool
  tu_nir_lower_demote_samples(nir_shader *nir);
  
@@ -28501,7 +29771,7 @@ index 168dba6..2b230c8 100644
  
  template <chip CHIP>
  void
-@@ -222,6 +415,11 @@ template <chip CHIP>
+@@ -222,6 +416,11 @@ template <chip CHIP>
  void
  tu6_emit_fs(struct tu_cs *cs, const struct ir3_shader_variant *fs);
  

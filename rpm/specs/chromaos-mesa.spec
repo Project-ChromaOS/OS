@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        19.chromaos%{?dist}
+Release:        22.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,28 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-22.chromaos
+- Add fast 1-workgroup shared-memory in-place TLAS AABB refit (tlas_refit.comp)
+  for TLAS MODE_UPDATE (<= 512 instances, src==dst), preserving PLOC tree topology
+  and skipping unchanged static instances (36.5x faster TLAS refit: 0.95 -> 0.026 ms,
+  PSNR 101.09 dB vs full rebuild, TU_NO_TLAS_REFIT=1 opt-out)
+- Use MAX_STACK_DEPTH_RT=4 for RT pipeline traceRay calls (+8.4% PathTrace speed,
+  bit-exact SHA256) while keeping MAX_STACK_DEPTH=8 for inline rayQuery
+- Merge TLAS instance descriptor bvh_ptr + custom_instance_index +
+  sbt_offset_and_flags into a single 128-bit uvec4 load during traversal
+* Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-21.chromaos
+- Implement clean-room 2/3/4-triangle lossless compressed BLAS leaf encoder
+  (compress_leaves.comp post-encode pass, shared-edge strip chaining, single emit site)
+- Pack (geometry_id << 24) | primitive_id in BLAS leaf IDs via TU_INSTANCE_PACKED_ID
+  to eliminate per-hit geometry_id global memory loads on non-OMM/non-data-access BLASes
+- Verified bit-exact SHA256 renders, 0 VVL errors, 0 GPU faults, and up to 4x leaf
+  ray-triangle throughput on Adreno 830 silicon (TU_NO_COMPRESS_LEAVES=1 opt-out)
+* Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-20.chromaos
+- Deduplicate RT traversal to single shared trav_pc across traceRay and SER hit objects
+- Eliminate OMM branch/decode overhead when KHR_opacity_micromap is not enabled
+- Tune ray_query MAX_STACK_DEPTH=8 (optimal 16 full / 12 max_waves on Adreno 830)
+- Remove dead function_temp variables before explicit IO in tu_preprocess_rt_stage (16x-130x smaller RT stack)
+- Pack SER ho_trace_res from 16 to 11 scalars (dropping unused tlas_u and padding)
 * Thu Dec 24 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-19.chromaos
 - Implement shaderSharedInt64Atomics via LDS striped spinlock lowering
   (deadlock-free SIMT cmpxchg loop covering all 10 64-bit shared atomic ops)
