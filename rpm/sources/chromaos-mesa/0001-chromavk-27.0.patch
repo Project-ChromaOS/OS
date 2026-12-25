@@ -30290,10 +30290,10 @@ index 00000000..55d4139f
 +TU_GENX(tu_CmdTraceRaysIndirect2KHR);
 diff --git a/src/freedreno/vulkan/tu_prism.cc b/src/freedreno/vulkan/tu_prism.cc
 new file mode 100644
-index 00000000..027c136c
+index 00000000..8d9405c1
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.cc
-@@ -0,0 +1,3123 @@
+@@ -0,0 +1,3125 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -31009,6 +31009,8 @@ index 00000000..027c136c
 +      fp = fopen(path, "rb");
 +   } else {
 +      static const char *const kDefaultModels[] = {
++         "/usr/share/chromaos/prism/prism_k1_flash_fp16.bin",
++         "/var/tmp/prismd/prism_k1_flash_fp16.bin",
 +         "/usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin",
 +         "/var/tmp/prismd/prism_dlss5_multi_400k_fp16.bin",
 +         "/var/tmp/prismd/prism_sr_unet_v2_fp16.bin",

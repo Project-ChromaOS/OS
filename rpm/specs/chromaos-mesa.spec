@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        25.chromaos%{?dist}
+Release:        26.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,9 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Fri Dec 25 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-26.chromaos
+- Switch default PRISM neural model lookup to PRISM K1 Flash
+  (/usr/share/chromaos/prism/prism_k1_flash_fp16.bin, fallback to multi_400k)
 * Fri Dec 25 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-25.chromaos
 - Upgrade VK_CHROMA_prism frame generation to FSR 3.0-inspired FG v2:
   2-level hierarchical optical flow with static-HUD block lock, 64-bin
