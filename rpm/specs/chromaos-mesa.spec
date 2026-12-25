@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        24.chromaos%{?dist}
+Release:        25.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,17 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Fri Dec 25 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-25.chromaos
+- Upgrade VK_CHROMA_prism frame generation to FSR 3.0-inspired FG v2:
+  2-level hierarchical optical flow with static-HUD block lock, 64-bin
+  Gaussian-smoothed luma histogram scene-cut detector, Wave64 shuffle
+  texelFetch MV dilation, dual-candidate reverse-MV disocclusion handling,
+  and indirect tile-only multi-level inpainting pyramid
+- Fix PRISM_FLAG_MV_FLIP_Y / PRISM_FLAG_MV_IN_PIXELS handling in fg_warp
+- Optimize fg_warp to Wave64 ballot-only single-lane pyr0 store (6 full regs,
+  32 max_waves, 0 loops), parallel Track A fetches, Track B flat-MV skip,
+  FP16-safe pixel-center snapping, DEVICE_LOCAL indirect buffer, merged
+  barriers, and automatic SDR A2B10G10R10/RGBA8 internal buffers (RGBA16F HDR)
 * Fri Dec 25 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-24.chromaos
 - Add A8xx HYBRID_Z FlexRender mode (depth/stencil in GMEM, color in SYSMEM
   with 128 KiB/CCU color CCU and full SYSMEM VPC; FurMark 1080p 2103 -> 2566)

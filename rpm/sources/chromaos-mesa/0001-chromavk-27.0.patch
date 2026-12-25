@@ -6199,21 +6199,26 @@ index 2b5eafea..c5559576 100644
    input : [vk_icd_gen, vk_api_xml],
 diff --git a/src/freedreno/vulkan/prism/meson.build b/src/freedreno/vulkan/prism/meson.build
 new file mode 100644
-index 00000000..6fa007eb
+index 00000000..4f0b16f8
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/meson.build
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,35 @@
 +# Copyright (C) 2026 Project ChromaOS Contributors
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +
 +prism_shaders = [
-+  ['prism_luma.comp',        'prism_luma'],
-+  ['prism_flow.comp',        'prism_flow'],
-+  ['prism_flow_smooth.comp', 'prism_flow_smooth'],
-+  ['prism_nn_in.comp',       'prism_nn_in'],
-+  ['prism_conv.comp',        'prism_conv'],
-+  ['prism_tsr_sr.comp',      'prism_tsr_sr'],
-+  ['prism_fg_warp.comp',     'prism_fg_warp'],
++  ['prism_luma.comp',           'prism_luma'],
++  ['prism_luma_ds.comp',        'prism_luma_ds'],
++  ['prism_flow.comp',           'prism_flow'],
++  ['prism_flow_smooth.comp',    'prism_flow_smooth'],
++  ['prism_scd.comp',            'prism_scd'],
++  ['prism_fg_dilate.comp',      'prism_fg_dilate'],
++  ['prism_nn_in.comp',          'prism_nn_in'],
++  ['prism_conv.comp',           'prism_conv'],
++  ['prism_tsr_sr.comp',         'prism_tsr_sr'],
++  ['prism_fg_warp.comp',        'prism_fg_warp'],
++  ['prism_fg_inpaint_pyr.comp', 'prism_fg_inpaint_pyr'],
++  ['prism_fg_inpaint.comp',     'prism_fg_inpaint'],
 +]
 +
 +tu_prism_include_dir = dir_source_root + '/src/freedreno/vulkan/prism'
@@ -6491,10 +6496,10 @@ index 00000000..7a2fc69c
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_defines.h b/src/freedreno/vulkan/prism/prism_defines.h
 new file mode 100644
-index 00000000..0c5b2fd3
+index 00000000..499c259a
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_defines.h
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,107 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -6540,6 +6545,8 @@ index 00000000..0c5b2fd3
 +   float inv_luma_h;
 +   prism_u32 search_r;
 +   prism_u32 reset;
++   prism_u32 level;   /* 0 = coarse half-res, 1 = fine full-res seeded by coarse + prev */
++   prism_u32 pad0;
 +};
 +
 +struct prism_tsr_args {
@@ -6570,6 +6577,14 @@ index 00000000..0c5b2fd3
 +   float mv_scale_x;
 +   float mv_scale_y;
 +   prism_u32 flags;
++   prism_u32 src_w;
++   prism_u32 src_h;
++   float inv_src_w;
++   float inv_src_h;
++   prism_u32 has_depth;
++   prism_u32 flow_w;
++   prism_u32 flow_h;
++   prism_u32 pad0;
 +};
 +
 +struct prism_conv_args {
@@ -6592,19 +6607,167 @@ index 00000000..0c5b2fd3
 +};
 +
 +#endif /* TU_PRISM_DEFINES_H */
-diff --git a/src/freedreno/vulkan/prism/prism_fg_warp.comp b/src/freedreno/vulkan/prism/prism_fg_warp.comp
+diff --git a/src/freedreno/vulkan/prism/prism_fg_dilate.comp b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
 new file mode 100644
-index 00000000..9056d534
+index 00000000..f62ce506
 --- /dev/null
-+++ b/src/freedreno/vulkan/prism/prism_fg_warp.comp
-@@ -0,0 +1,61 @@
++++ b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
+@@ -0,0 +1,142 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + *
-+ * PRISM Bidirectional Multi-Frame Generation (2x / 3x / 4x MFG).
-+ * Reuses a single flow field from NPU/GPU to warp prev & curr high-res frames
-+ * at arbitrary alpha in (0, 1) with occlusion weighting & static HUD protection.
++ * FSR 3.0-inspired velocity-priority & nearest-depth motion vector dilation
++ * (Wave64 texelFetch + subgroupShuffle cross — 3.3x fewer DRAM fetches and
++ * ZERO bilinear 2x2 cacheline/UBWC spanning vs 5-tap linear textureLod!).
++ *
++ * Writes flow_dilated (flow_w x flow_h, RGBA16F):
++ *   xy = dilated UV motion vector (curr -> prev), flips Y / scales pixels properly
++ *   z  = MV spread (divergence in pixels across cross; signals object edge / disocclusion)
++ *   w  = confidence (Track A: flow conf; Track B: 1.0)
++ */
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_shuffle_relative : require
++#include "prism_defines.h"
++
++layout(local_size_x = 8, local_size_y = 8) in;
++
++layout(set = 0, binding = 0) uniform sampler2D u_mvOrFlow;
++layout(set = 0, binding = 1) uniform sampler2D u_depth;
++layout(set = 0, binding = 2, rgba16f) writeonly uniform image2D u_dilatedOut;
++
++layout(push_constant) uniform PC {
++    prism_fg_args pc;
++};
++
++vec2 decodeMv(vec2 raw)
++{
++    if ((pc.flags & PRISM_FLAG_MV_FLIP_Y) != 0u)
++        raw.y = -raw.y;
++    vec2 mv = raw * vec2(pc.mv_scale_x, pc.mv_scale_y);
++    if ((pc.flags & PRISM_FLAG_MV_IN_PIXELS) != 0u)
++        mv *= vec2(pc.inv_src_w, pc.inv_src_h);
++    return mv;
++}
++
++ivec2 flowToCoord(ivec2 fpx, vec2 invF, ivec2 sz)
++{
++    ivec2 cf = clamp(fpx, ivec2(0), ivec2(int(pc.flow_w) - 1, int(pc.flow_h) - 1));
++    return clamp(ivec2((vec2(cf) + 0.5) * invF * vec2(sz)), ivec2(0), sz - 1);
++}
++
++void main()
++{
++    uint lx = gl_LocalInvocationID.x;
++    uint ly = gl_LocalInvocationID.y;
++    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
++    bool inImg = (px.x < int(pc.flow_w) && px.y < int(pc.flow_h));
++
++    vec2 invF = vec2(1.0 / float(pc.flow_w), 1.0 / float(pc.flow_h));
++    bool useMv = (pc.flags & PRISM_FLAG_USE_MV) != 0u;
++    bool hasDep = (pc.has_depth != 0u);
++    vec2 srcPxScale = vec2(float(pc.src_w), float(pc.src_h));
++    ivec2 mSz = textureSize(u_mvOrFlow, 0);
++    ivec2 dSz = hasDep ? textureSize(u_depth, 0) : ivec2(1);
++
++    /* 1 exact texelFetch per lane (no 2x2 bilinear spanning!) */
++    vec4 cRaw = texelFetch(u_mvOrFlow, flowToCoord(px, invF, mSz), 0);
++    vec2 cMv = decodeMv(cRaw.xy);
++    float cConf = useMv ? 1.0 : cRaw.z;
++    float cStatic = useMv ? 0.0 : cRaw.w;
++    float cDep = hasDep ? texelFetch(u_depth, flowToCoord(px, invF, dSz), 0).r : 0.0;
++
++    /* Share 4 cross neighbors inside the 8x8 Wave64 workgroup (compile-time shfl offsets!) */
++    vec2 mvL = subgroupShuffleUp(cMv, 1u);
++    vec2 mvR = subgroupShuffleDown(cMv, 1u);
++    vec2 mvU = subgroupShuffleUp(cMv, 8u);
++    vec2 mvD = subgroupShuffleDown(cMv, 8u);
++
++    float depL = hasDep ? subgroupShuffleUp(cDep, 1u) : 0.0;
++    float depR = hasDep ? subgroupShuffleDown(cDep, 1u) : 0.0;
++    float depU = hasDep ? subgroupShuffleUp(cDep, 8u) : 0.0;
++    float depD = hasDep ? subgroupShuffleDown(cDep, 8u) : 0.0;
++
++    float cScore = 0.0;
++    float scL = 0.0, scR = 0.0, scU = 0.0, scD = 0.0;
++    if (!hasDep) {
++        cScore = (cStatic > 0.65) ? 0.0 : (length(cMv * srcPxScale) * clamp(cConf, 0.1, 1.0));
++        scL = subgroupShuffleUp(cScore, 1u);
++        scR = subgroupShuffleDown(cScore, 1u);
++        scU = subgroupShuffleUp(cScore, 8u);
++        scD = subgroupShuffleDown(cScore, 8u);
++    }
++
++    if (!inImg)
++        return;
++
++    /* Only 1-px workgroup halo fetches from DRAM (avg 0.5 extra taps/lane!) */
++    if (lx == 0u) {
++        ivec2 q = px + ivec2(-1, 0);
++        vec4 r = texelFetch(u_mvOrFlow, flowToCoord(q, invF, mSz), 0);
++        mvL = decodeMv(r.xy);
++        if (hasDep) depL = texelFetch(u_depth, flowToCoord(q, invF, dSz), 0).r;
++        else { float qS = useMv ? 0.0 : r.w; float qC = useMv ? 1.0 : r.z; scL = (qS > 0.65) ? 0.0 : (length(mvL * srcPxScale) * clamp(qC, 0.1, 1.0)); }
++    }
++    if (lx == 7u || px.x + 1 >= int(pc.flow_w)) {
++        ivec2 q = px + ivec2(1, 0);
++        vec4 r = texelFetch(u_mvOrFlow, flowToCoord(q, invF, mSz), 0);
++        mvR = decodeMv(r.xy);
++        if (hasDep) depR = texelFetch(u_depth, flowToCoord(q, invF, dSz), 0).r;
++        else { float qS = useMv ? 0.0 : r.w; float qC = useMv ? 1.0 : r.z; scR = (qS > 0.65) ? 0.0 : (length(mvR * srcPxScale) * clamp(qC, 0.1, 1.0)); }
++    }
++    if (ly == 0u) {
++        ivec2 q = px + ivec2(0, -1);
++        vec4 r = texelFetch(u_mvOrFlow, flowToCoord(q, invF, mSz), 0);
++        mvU = decodeMv(r.xy);
++        if (hasDep) depU = texelFetch(u_depth, flowToCoord(q, invF, dSz), 0).r;
++        else { float qS = useMv ? 0.0 : r.w; float qC = useMv ? 1.0 : r.z; scU = (qS > 0.65) ? 0.0 : (length(mvU * srcPxScale) * clamp(qC, 0.1, 1.0)); }
++    }
++    if (ly == 7u || px.y + 1 >= int(pc.flow_h)) {
++        ivec2 q = px + ivec2(0, 1);
++        vec4 r = texelFetch(u_mvOrFlow, flowToCoord(q, invF, mSz), 0);
++        mvD = decodeMv(r.xy);
++        if (hasDep) depD = texelFetch(u_depth, flowToCoord(q, invF, dSz), 0).r;
++        else { float qS = useMv ? 0.0 : r.w; float qC = useMv ? 1.0 : r.z; scD = (qS > 0.65) ? 0.0 : (length(mvD * srcPxScale) * clamp(qC, 0.1, 1.0)); }
++    }
++
++    float maxSpread = max(
++        max(length((mvL - cMv) * srcPxScale), length((mvR - cMv) * srcPxScale)),
++        max(length((mvU - cMv) * srcPxScale), length((mvD - cMv) * srcPxScale))
++    );
++
++    vec2 bestMv = cMv;
++    if (hasDep) {
++        float minD = (cDep > 0.0) ? cDep : 1e9;
++        if (depL > 0.0 && depL < minD) { minD = depL; bestMv = mvL; }
++        if (depR > 0.0 && depR < minD) { minD = depR; bestMv = mvR; }
++        if (depU > 0.0 && depU < minD) { minD = depU; bestMv = mvU; }
++        if (depD > 0.0 && depD < minD) { minD = depD; bestMv = mvD; }
++    } else {
++        float bestS = cScore * 1.08;
++        if (scL > bestS) { bestS = scL; bestMv = mvL; }
++        if (scR > bestS) { bestS = scR; bestMv = mvR; }
++        if (scU > bestS) { bestS = scU; bestMv = mvU; }
++        if (scD > bestS) { bestS = scD; bestMv = mvD; }
++    }
++
++    imageStore(u_dilatedOut, px, vec4(bestMv, maxSpread, cConf));
++}
+diff --git a/src/freedreno/vulkan/prism/prism_fg_inpaint.comp b/src/freedreno/vulkan/prism/prism_fg_inpaint.comp
+new file mode 100644
+index 00000000..55901337
+--- /dev/null
++++ b/src/freedreno/vulkan/prism/prism_fg_inpaint.comp
+@@ -0,0 +1,72 @@
++/*
++ * Copyright (C) 2026 Project ChromaOS Contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * Indirect FSR 3.0 multi-level mip-weighted disocclusion inpainting composite.
++ * Dispatched via vkCmdDispatchIndirect ONLY over dirty 8x8 tiles containing holes,
++ * skipping clean pixels via the 64-bit per-tile bitmask (zero clean-pixel traffic!).
 + */
 +#version 460
 +#extension GL_GOOGLE_include_directive : require
@@ -6612,64 +6775,423 @@ index 00000000..9056d534
 +
 +layout(local_size_x = 8, local_size_y = 8) in;
 +
-+layout(set = 0, binding = 0) uniform sampler2D u_prevHi;
-+layout(set = 0, binding = 1) uniform sampler2D u_currHi;
-+layout(set = 0, binding = 2) uniform sampler2D u_flow;
-+layout(set = 0, binding = 3) writeonly uniform image2D u_dstInterp;
++layout(set = 0, binding = 0) uniform sampler2D u_fgWork;
++layout(set = 0, binding = 1) uniform sampler2D u_pyr0;
++layout(set = 0, binding = 2) uniform sampler2D u_pyr1;
++layout(set = 0, binding = 3) uniform sampler2D u_pyr2;
++layout(set = 0, binding = 4) uniform sampler2D u_pyr3;
++layout(set = 0, binding = 5) writeonly uniform image2D u_dstOut;
++layout(set = 0, binding = 6, std430) readonly buffer IndBuf {
++    uint indX;
++    uint indY;
++    uint indZ;
++    uint indPad;
++    uvec4 tiles[];
++};
 +
 +layout(push_constant) uniform PC {
 +    prism_fg_args pc;
 +};
 +
++void accumMip(vec4 s, int lvl, inout vec3 colSum, inout float wSum)
++{
++    if (s.a > 1e-4) {
++        float t = 1.0 - float(lvl) * 0.25;
++        float w = (t * t * t) * s.a;
++        colSum += s.rgb * w;
++        wSum += w;
++    }
++}
++
 +void main()
 +{
-+    uvec2 px = gl_GlobalInvocationID.xy;
-+    if (px.x >= pc.dst_w || px.y >= pc.dst_h)
++    uint tid = gl_LocalInvocationIndex;
++    uvec4 tile = tiles[gl_WorkGroupID.x];
++    uint mask = (tid < 32u) ? tile.y : tile.z;
++    uint bit = (tid < 32u) ? tid : (tid - 32u);
++    if (((mask >> bit) & 1u) == 0u)
 +        return;
 +
++    ivec2 wg = ivec2(tile.x & 0xffffu, tile.x >> 16u) * 8;
++    ivec2 px = wg + ivec2(gl_LocalInvocationID.xy);
++    if (px.x >= int(pc.dst_w) || px.y >= int(pc.dst_h))
++        return;
++
++    vec4 raw = texelFetch(u_fgWork, px, 0);
++    float inpaintW = clamp(raw.a, 0.0, 1.0);
 +    vec2 uv = (vec2(px) + 0.5) * vec2(pc.inv_dst_w, pc.inv_dst_h);
-+    vec4 fl = textureLod(u_flow, uv, 0.0);
-+    vec2 mv = fl.xy * vec2(pc.mv_scale_x, pc.mv_scale_y);
-+    float conf = ((pc.flags & PRISM_FLAG_USE_MV) != 0u) ? 1.0 : fl.z;
-+    float staticHud = ((pc.flags & PRISM_FLAG_USE_MV) != 0u) ? 0.0 : fl.w;
 +
-+    /* Instant cut / static HUD fallback: copy current frame cleanly to avoid tearing */
-+    if (conf < 0.15 || staticHud > 0.75) {
-+        vec3 cur = textureLod(u_currHi, uv, 0.0).rgb;
-+        imageStore(u_dstInterp, ivec2(px), vec4(cur, 1.0));
-+        return;
-+    }
++    vec3 colSum = vec3(0.0);
++    float wSum = 0.0;
++    accumMip(textureLod(u_pyr0, uv, 0.0), 0, colSum, wSum);
++    accumMip(textureLod(u_pyr1, uv, 0.0), 1, colSum, wSum);
++    accumMip(textureLod(u_pyr2, uv, 0.0), 2, colSum, wSum);
++    accumMip(textureLod(u_pyr3, uv, 0.0), 3, colSum, wSum);
 +
-+    float a = clamp(pc.alpha, 0.0, 1.0);
-+    /* mv points curr -> prev */
-+    vec2 uvCurr = clamp(uv - mv * (1.0 - a), vec2(0.0), vec2(1.0));
-+    vec2 uvPrev = clamp(uv + mv * a, vec2(0.0), vec2(1.0));
-+
-+    vec3 cCurr = textureLod(u_currHi, uvCurr, 0.0).rgb;
-+    vec3 cPrev = textureLod(u_prevHi, uvPrev, 0.0).rgb;
-+
-+    /* Disocclusion check via photometric agreement */
-+    float diff = length(cCurr - cPrev);
-+    float agree = exp(-diff * 3.5);
-+    vec3 blended = mix(cPrev, cCurr, a);
-+
-+    /* When warped samples strongly disagree (occlusion edge), bias safely toward current real frame */
-+    vec3 cCenter = textureLod(u_currHi, uv, 0.0).rgb;
-+    vec3 outCol = mix(cCenter, blended, clamp(agree * conf, 0.25, 1.0));
-+
-+    imageStore(u_dstInterp, ivec2(px), vec4(outCol, 1.0));
++    vec3 outCol = raw.rgb;
++    if (wSum > 1e-4)
++        outCol = mix(raw.rgb, colSum / wSum, inpaintW * 0.72);
++    imageStore(u_dstOut, px, vec4(outCol, 1.0));
 +}
-diff --git a/src/freedreno/vulkan/prism/prism_flow.comp b/src/freedreno/vulkan/prism/prism_flow.comp
+diff --git a/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp b/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp
 new file mode 100644
-index 00000000..a8cbb5cb
+index 00000000..1fbc0415
 --- /dev/null
-+++ b/src/freedreno/vulkan/prism/prism_flow.comp
-@@ -0,0 +1,106 @@
++++ b/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp
+@@ -0,0 +1,82 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + *
-+ * GPU fallback optical flow (8x8 block SAD coarse-to-fine + confidence + cut score).
++ * Single-dispatch fused FSR 3.0 inpainting pyramid reduction (pyr0 -> pyr1, pyr2, pyr3)
++ * using Adreno 830 Wave64 subgroup shuffles (ZERO shared memory, ZERO barriers!).
++ * Early-exits completely when IndBuf.indX == 0.
++ */
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_shuffle_relative : require
++#include "prism_defines.h"
++
++layout(local_size_x = 8, local_size_y = 8) in;
++
++layout(set = 0, binding = 0) uniform sampler2D u_pyr0;
++layout(set = 0, binding = 1) writeonly uniform image2D u_pyr1;
++layout(set = 0, binding = 2) writeonly uniform image2D u_pyr2;
++layout(set = 0, binding = 3) writeonly uniform image2D u_pyr3;
++layout(set = 0, binding = 4, std430) readonly buffer IndBuf {
++    uint indX;
++    uint indY;
++    uint indZ;
++    uint indPad;
++};
++
++layout(push_constant) uniform PC {
++    prism_fg_args pc; /* dst_w/dst_h = pyr0 extent */
++};
++
++void main()
++{
++    if (indX == 0u)
++        return;
++
++    uint lx = gl_LocalInvocationID.x;
++    uint ly = gl_LocalInvocationID.y;
++    ivec2 base = ivec2(gl_WorkGroupID.xy) * 8;
++    ivec2 p0 = base + ivec2(lx, ly);
++
++    vec4 v = (p0.x < int(pc.dst_w) && p0.y < int(pc.dst_h)) ? texelFetch(u_pyr0, p0, 0) : vec4(0.0);
++    vec4 acc = vec4(v.rgb * v.a, v.a);
++
++    /* Level 1: 2x2 reduce via wave64 shuffleDown (row stride 8) */
++    acc += subgroupShuffleDown(acc, 1u);
++    acc += subgroupShuffleDown(acc, 8u);
++    uint p1w = (pc.dst_w + 1u) >> 1;
++    uint p1h = (pc.dst_h + 1u) >> 1;
++    vec4 o1 = (acc.a > 1e-4) ? vec4(acc.rgb / acc.a, clamp(acc.a * 0.25, 0.0, 1.0)) : vec4(0.0);
++    if ((lx & 1u) == 0u && (ly & 1u) == 0u) {
++        ivec2 d1 = (base >> 1) + ivec2(lx >> 1, ly >> 1);
++        if (d1.x < int(p1w) && d1.y < int(p1h))
++            imageStore(u_pyr1, d1, o1);
++    }
++
++    /* Level 2: 2x2 over Level 1 (offsets 2 and 16) */
++    acc = vec4(o1.rgb * o1.a, o1.a);
++    acc += subgroupShuffleDown(acc, 2u);
++    acc += subgroupShuffleDown(acc, 16u);
++    uint p2w = (pc.dst_w + 3u) >> 2;
++    uint p2h = (pc.dst_h + 3u) >> 2;
++    vec4 o2 = (acc.a > 1e-4) ? vec4(acc.rgb / acc.a, clamp(acc.a * 0.25, 0.0, 1.0)) : vec4(0.0);
++    if ((lx & 3u) == 0u && (ly & 3u) == 0u) {
++        ivec2 d2 = (base >> 2) + ivec2(lx >> 2, ly >> 2);
++        if (d2.x < int(p2w) && d2.y < int(p2h))
++            imageStore(u_pyr2, d2, o2);
++    }
++
++    /* Level 3: 2x2 over Level 2 (offsets 4 and 32) */
++    acc = vec4(o2.rgb * o2.a, o2.a);
++    acc += subgroupShuffleDown(acc, 4u);
++    acc += subgroupShuffleDown(acc, 32u);
++    if (lx == 0u && ly == 0u) {
++        uint p3w = (pc.dst_w + 7u) >> 3;
++        uint p3h = (pc.dst_h + 7u) >> 3;
++        vec4 o3 = (acc.a > 1e-4) ? vec4(acc.rgb / acc.a, clamp(acc.a * 0.25, 0.0, 1.0)) : vec4(0.0);
++        ivec2 d3 = base >> 3;
++        if (d3.x < int(p3w) && d3.y < int(p3h))
++            imageStore(u_pyr3, d3, o3);
++    }
++}
+diff --git a/src/freedreno/vulkan/prism/prism_fg_warp.comp b/src/freedreno/vulkan/prism/prism_fg_warp.comp
+new file mode 100644
+index 00000000..711eb00a
+--- /dev/null
++++ b/src/freedreno/vulkan/prism/prism_fg_warp.comp
+@@ -0,0 +1,249 @@
++/*
++ * Copyright (C) 2026 Project ChromaOS Contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * FSR 3.0-inspired Bidirectional Frame Interpolation — Wave64 Ballot + FP16 Fast Path.
++ *   - Issues u_mvCenter and u_mvDilated fetches in parallel to hide DRAM latency.
++ *   - Uses subgroupBallot + findLSB + direct single-lane imageStore (ZERO shared memory,
++ *     ZERO barriers, ZERO subgroupAdd, ZERO subgroupShuffle loops!).
++ *   - Tight register lifetime targeting 24+ max_waves on Adreno 830.
++ *   - Reverse-MV consistency samples exact u_mvCenter on edge/mismatch pixels only.
++ *   - Writes clean pixels straight to dstColorView (zero fg_work traffic on clean pixels).
++ */
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_ballot : require
++#include "prism_defines.h"
++
++layout(local_size_x = 8, local_size_y = 8) in;
++
++layout(set = 0, binding = 0) uniform sampler2D u_prevHi;
++layout(set = 0, binding = 1) uniform sampler2D u_currHi;
++layout(set = 0, binding = 2) uniform sampler2D u_mvCenter;
++layout(set = 0, binding = 3) uniform sampler2D u_mvDilated;
++layout(set = 0, binding = 4) uniform sampler2D u_currDepth;
++layout(set = 0, binding = 5) uniform sampler2D u_prevDepth;
++layout(set = 0, binding = 6) uniform sampler2D u_scd;
++layout(set = 0, binding = 7) writeonly uniform image2D u_fgWork;
++layout(set = 0, binding = 8) writeonly uniform image2D u_dstOut;
++layout(set = 0, binding = 9) writeonly uniform image2D u_pyr0;
++layout(set = 0, binding = 10, std430) buffer IndBuf {
++    uint indX;
++    uint indY;
++    uint indZ;
++    uint indPad;
++    uvec4 tiles[];
++};
++
++layout(push_constant) uniform PC {
++    prism_fg_args pc;
++};
++
++vec2 decodeMv(vec2 raw)
++{
++    if ((pc.flags & PRISM_FLAG_MV_FLIP_Y) != 0u)
++        raw.y = -raw.y;
++    vec2 mv = raw * vec2(pc.mv_scale_x, pc.mv_scale_y);
++    if ((pc.flags & PRISM_FLAG_MV_IN_PIXELS) != 0u)
++        mv *= vec2(pc.inv_src_w, pc.inv_src_h);
++    return mv;
++}
++
++float16_t colorDist(f16vec3 a, f16vec3 b)
++{
++    return dot(abs(a - b), f16vec3(0.30, 0.59, 0.11));
++}
++
++void main()
++{
++    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
++    bool inImg = (px.x < int(pc.dst_w) && px.y < int(pc.dst_h));
++    bool useMv = (pc.flags & PRISM_FLAG_USE_MV) != 0u;
++
++    /* Uniform fast-exit on hard scene cut */
++    if (!useMv && textureLod(u_scd, vec2(0.5), 0.0).r > 0.5) {
++        if (inImg) {
++            vec2 uv = (vec2(px) + 0.5) * vec2(pc.inv_dst_w, pc.inv_dst_h);
++            imageStore(u_dstOut, px, vec4(textureLod(u_currHi, uv, 0.0).rgb, 1.0));
++        }
++        return;
++    }
++
++    f16vec3 outCol = f16vec3(0.0);
++    bool isHole = false;
++    bool validRep = false;
++
++    if (inImg) {
++        vec2 uv = (vec2(px) + 0.5) * vec2(pc.inv_dst_w, pc.inv_dst_h);
++        vec4 dil;
++        vec4 rawC = vec4(0.0);
++        bool fetchedC = false;
++        if (!useMv) {
++            /* Track A: u_mvCenter is tiny L2-cached flow_smooth; overlap both fetches */
++            dil = textureLod(u_mvDilated, uv, 0.0);
++            rawC = textureLod(u_mvCenter, uv, 0.0);
++            fetchedC = true;
++        } else {
++            /* Track B: skip full-res u_mvCenter DRAM read in flat-MV interior (mvSpread == 0) */
++            dil = textureLod(u_mvDilated, uv, 0.0);
++            if (float16_t(dil.z) > float16_t(0.01)) {
++                rawC = textureLod(u_mvCenter, uv, 0.0);
++                fetchedC = true;
++            }
++        }
++        float16_t mvSpread = float16_t(dil.z);
++        float16_t conf = float16_t(useMv ? 1.0 : rawC.z);
++        float16_t staticHud = float16_t(useMv ? 0.0 : rawC.w);
++
++        if (conf < float16_t(0.15) || staticHud > float16_t(0.78)) {
++            outCol = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++            validRep = true;
++            imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++        } else {
++            float16_t a = float16_t(clamp(pc.alpha, 0.0, 1.0));
++            float16_t oneMinusA = float16_t(1.0) - a;
++            vec2 mvD = dil.xy;
++            vec2 mvC = fetchedC ? decodeMv(rawC.xy) : mvD;
++            vec2 dstPxScale = vec2(float(pc.dst_w), float(pc.dst_h));
++
++            bool sameMv = !fetchedC;
++            if (fetchedC) {
++                vec2 dMvPx = (mvD - mvC) * dstPxScale;
++                sameMv = (dot(dMvPx, dMvPx) < 0.04);
++            }
++
++            vec2 uvCurr = uv - mvD * float(oneMinusA);
++            vec2 uvPrev = uv + mvD * float(a);
++            /* Undo FP16 rounding jitter when warped UV lies within 0.03px of a pixel center
++             * so hardware bilinear collapses from 4-tap tile-spanning fetches to 1-tap. */
++            vec2 fC = fract(uvCurr * dstPxScale) - 0.5;
++            vec2 fP = fract(uvPrev * dstPxScale) - 0.5;
++            vec2 invDst = vec2(pc.inv_dst_w, pc.inv_dst_h);
++            vec2 sCurr = (all(lessThan(abs(fC), vec2(0.03)))) ? (uvCurr - fC * invDst) : uvCurr;
++            vec2 sPrev = (all(lessThan(abs(fP), vec2(0.03)))) ? (uvPrev - fP * invDst) : uvPrev;
++            bool inBounds = all(greaterThanEqual(min(uvCurr, uvPrev), vec2(0.0))) &&
++                            all(lessThanEqual(max(uvCurr, uvPrev), vec2(1.0)));
++            f16vec3 cCurr = f16vec3(textureLod(u_currHi, clamp(sCurr, 0.0, 1.0), 0.0).rgb);
++            f16vec3 cPrev = f16vec3(textureLod(u_prevHi, clamp(sPrev, 0.0, 1.0), 0.0).rgb);
++            float16_t err = colorDist(cCurr, cPrev) + (inBounds ? float16_t(0.0) : float16_t(0.45));
++            vec2 mv = mvD;
++
++            if (!sameMv) {
++                vec2 uvCurrC = uv - mvC * float(oneMinusA);
++                vec2 uvPrevC = uv + mvC * float(a);
++                bool inC = all(greaterThanEqual(min(uvCurrC, uvPrevC), vec2(0.0))) &&
++                           all(lessThanEqual(max(uvCurrC, uvPrevC), vec2(1.0)));
++                f16vec3 cCurrC = f16vec3(textureLod(u_currHi, clamp(uvCurrC, 0.0, 1.0), 0.0).rgb);
++                f16vec3 cPrevC = f16vec3(textureLod(u_prevHi, clamp(uvPrevC, 0.0, 1.0), 0.0).rgb);
++                float16_t errC = colorDist(cCurrC, cPrevC) + (inC ? float16_t(0.0) : float16_t(0.45));
++                if (errC <= err + float16_t(0.008)) {
++                    mv = mvC;
++                    inBounds = inC;
++                    cCurr = cCurrC;
++                    cPrev = cPrevC;
++                    err = errC;
++                }
++            }
++
++            if (inBounds && err < float16_t(0.03) && mvSpread < float16_t(0.5)) {
++                outCol = mix(cPrev, cCurr, a);
++                validRep = true;
++                imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++            } else {
++                bool hasDep = (pc.has_depth != 0u);
++                bool fastDone = false;
++                if (useMv && hasDep && dot(mvC, mvC) < 1e-8) {
++                    float d0 = textureLod(u_currDepth, uv, 0.0).r;
++                    float dp0 = textureLod(u_prevDepth, uv, 0.0).r;
++                    if (d0 > 0.0 && dp0 > 0.0 && abs(d0 - dp0) <= 0.05 * max(d0, dp0)) {
++                        f16vec3 c0 = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++                        f16vec3 p0 = f16vec3(textureLod(u_prevHi, uv, 0.0).rgb);
++                        if (colorDist(c0, p0) < float16_t(0.03)) {
++                            outCol = c0;
++                            validRep = true;
++                            imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++                            fastDone = true;
++                        }
++                    }
++                }
++
++                if (!fastDone) {
++                    /* Recompute warped UVs from winning mv to free 4 full scalar regs on fast path */
++                    uvCurr = clamp(uv - mv * float(oneMinusA), 0.0, 1.0);
++                    uvPrev = clamp(uv + mv * float(a), 0.0, 1.0);
++                    vec2 mvAtPrev = decodeMv(textureLod(u_mvCenter, uvPrev, 0.0).xy);
++                    vec2 mvAtCurr = decodeMv(textureLod(u_mvCenter, uvCurr, 0.0).xy);
++                    float maxDiffPx = max(length((mvAtPrev - mv) * dstPxScale), length((mvAtCurr - mv) * dstPxScale));
++                    float16_t mvCons = float16_t(exp(-maxDiffPx * 0.08));
++
++                    float16_t depthOk = float16_t(1.0);
++                    bool prevCloser = false;
++                    bool currCloser = false;
++                    if (hasDep && inBounds) {
++                        float dC = textureLod(u_currDepth, uvCurr, 0.0).r;
++                        float dP = textureLod(u_prevDepth, uvPrev, 0.0).r;
++                        if (dC > 0.0 && dP > 0.0) {
++                            float relD = abs(dC - dP) / max(max(dC, dP), 1e-3);
++                            depthOk = float16_t(clamp(1.0 - max(relD - 0.06, 0.0) * 5.0, 0.0, 1.0));
++                            if (relD > 0.14) {
++                                prevCloser = (dP < dC);
++                                currCloser = (dC < dP);
++                            }
++                        }
++                    }
++
++                    float16_t inpaintW = float16_t(0.0);
++                    float16_t agree = float16_t(exp(-float(err) * 7.5)) * mix(float16_t(0.45), float16_t(1.0), mvCons) * depthOk * conf;
++                    if (prevCloser && !currCloser) {
++                        outCol = cCurr;
++                        if (err > float16_t(0.30) && colorDist(cCurr, f16vec3(textureLod(u_currHi, uv, 0.0).rgb)) > float16_t(0.25))
++                            inpaintW = float16_t(0.45);
++                    } else if (currCloser && !prevCloser) {
++                        outCol = cPrev;
++                        if (err > float16_t(0.30) && colorDist(cPrev, f16vec3(textureLod(u_currHi, uv, 0.0).rgb)) > float16_t(0.25))
++                            inpaintW = float16_t(0.45);
++                    } else {
++                        outCol = mix(cPrev, cCurr, a);
++                        if (!inBounds) {
++                            outCol = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++                            inpaintW = float16_t(0.85);
++                        } else if (agree < float16_t(0.28)) {
++                            f16vec3 cReal = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++                            f16vec3 cBest = (colorDist(cCurr, cReal) <= colorDist(cPrev, cReal)) ? cCurr : cPrev;
++                            float16_t tHole = clamp((float16_t(0.28) - agree) * float16_t(3.5714), float16_t(0.0), float16_t(1.0));
++                            outCol = mix(outCol, cBest, tHole * float16_t(0.90));
++                            inpaintW = tHole * float16_t(0.80);
++                        }
++                    }
++                    outCol = clamp(outCol, min(cPrev, cCurr) - f16vec3(0.02), max(cPrev, cCurr) + f16vec3(0.02));
++                    if (inpaintW > float16_t(0.02)) {
++                        isHole = true;
++                        imageStore(u_fgWork, px, vec4(vec3(outCol), float(inpaintW)));
++                    } else {
++                        validRep = true;
++                        imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++                    }
++                }
++            }
++        }
++    }
++
++    /* Wave64 ballot-only tile summary: ZERO shared memory, ZERO barriers, ZERO shuffles! */
++    uvec4 hMask = subgroupBallot(isHole);
++    uvec4 vMask = subgroupBallot(validRep);
++    bool hasValid = ((vMask.x | vMask.y) != 0u);
++    uint repLane = (vMask.x != 0u) ? findLSB(vMask.x) : ((vMask.y != 0u) ? (32u + findLSB(vMask.y)) : 0u);
++
++    if (hasValid) {
++        if (gl_SubgroupInvocationID == repLane)
++            imageStore(u_pyr0, ivec2(gl_WorkGroupID.xy), vec4(vec3(outCol), 1.0));
++    } else if (subgroupElect()) {
++        imageStore(u_pyr0, ivec2(gl_WorkGroupID.xy), vec4(0.0));
++    }
++    if ((hMask.x | hMask.y) != 0u && subgroupElect()) {
++        uint idx = atomicAdd(indX, 1u);
++        tiles[idx] = uvec4(gl_WorkGroupID.x | (gl_WorkGroupID.y << 16u), hMask.x, hMask.y, 0u);
++    }
++}
+diff --git a/src/freedreno/vulkan/prism/prism_flow.comp b/src/freedreno/vulkan/prism/prism_flow.comp
+new file mode 100644
+index 00000000..1055af2a
+--- /dev/null
++++ b/src/freedreno/vulkan/prism/prism_flow.comp
+@@ -0,0 +1,211 @@
++/*
++ * Copyright (C) 2026 Project ChromaOS Contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * FSR 3.0-inspired 2-level hierarchical optical flow (coarse half-res -> fine).
++ *   - level=0: half-res 8x8 block search (sr=8 covers +-16 full-res px, +-32 px
++ *              effective range for smooth camera pans via stride-2 coarse stage).
++ *   - level=1: full-res refinement seeded by 0, coarse pyramid MV, and previous
++ *              frame's smoothed MV (temporal predictor), with parabolic sub-pixel
++ *              fit and local-variance-aware confidence + static HUD detection.
 + * Outputs MV in UV delta pointing from CURRENT frame -> PREVIOUS frame.
 + */
 +#version 460
@@ -6680,16 +7202,39 @@ index 00000000..a8cbb5cb
 +
 +layout(set = 0, binding = 0) uniform sampler2D u_currLuma;
 +layout(set = 0, binding = 1) uniform sampler2D u_prevLuma;
-+layout(set = 0, binding = 2, rgba16f) writeonly uniform image2D u_flowOut;
++layout(set = 0, binding = 2) uniform sampler2D u_seedFlow;
++layout(set = 0, binding = 3) uniform sampler2D u_prevFlow;
++layout(set = 0, binding = 4, rgba16f) writeonly uniform image2D u_flowOut;
 +
 +layout(push_constant) uniform PC {
 +    prism_flow_args pc;
 +};
 +
++float patchSadMean(vec2 cuv, vec2 puv, vec2 stepUv, out float varC)
++{
++    float s = 0.0;
++    float sumC = 0.0;
++    float sumC2 = 0.0;
++    /* 4x4 sparse tap pattern over 8x8 luma block */
++    for (int y = -1; y <= 2; ++y) {
++        float oy = (float(y) - 0.5) * 2.0 * stepUv.y;
++        for (int x = -1; x <= 2; ++x) {
++            float ox = (float(x) - 0.5) * 2.0 * stepUv.x;
++            float a = textureLod(u_currLuma, cuv + vec2(ox, oy), 0.0).r;
++            float b = textureLod(u_prevLuma, puv + vec2(ox, oy), 0.0).r;
++            s += abs(a - b);
++            sumC += a;
++            sumC2 += a * a;
++        }
++    }
++    float mu = sumC * (1.0 / 16.0);
++    varC = max(sumC2 * (1.0 / 16.0) - mu * mu, 0.0);
++    return s;
++}
++
 +float patchSad(vec2 cuv, vec2 puv, vec2 stepUv)
 +{
 +    float s = 0.0;
-+    /* 4x4 sparse tap pattern over 8x8 luma region (fast on Adreno 830!) */
 +    for (int y = -1; y <= 2; ++y) {
 +        float oy = (float(y) - 0.5) * 2.0 * stepUv.y;
 +        for (int x = -1; x <= 2; ++x) {
@@ -6700,6 +7245,13 @@ index 00000000..a8cbb5cb
 +        }
 +    }
 +    return s;
++}
++
++float evalCand(vec2 uv, vec2 off, vec2 lpx, float biasScale)
++{
++    vec2 puv = clamp(uv + off, vec2(0.0), vec2(1.0));
++    float oob = any(lessThan(uv + off, vec2(0.0))) || any(greaterThan(uv + off, vec2(1.0))) ? 0.15 : 0.0;
++    return patchSad(uv, puv, lpx) + biasScale * length(off / lpx) + oob;
 +}
 +
 +void main()
@@ -6716,37 +7268,98 @@ index 00000000..a8cbb5cb
 +    vec2 uv = (vec2(px) + 0.5) * vec2(pc.inv_flow_w, pc.inv_flow_h);
 +    vec2 lpx = vec2(pc.inv_luma_w, pc.inv_luma_h);
 +
-+    float zeroSad = patchSad(uv, uv, lpx);
++    float varC = 0.0;
++    float zeroSad = patchSadMean(uv, uv, lpx, varC);
 +    float bestSad = zeroSad;
 +    vec2 bestOff = vec2(0.0);
 +
-+    /* Coarse stride-2 diamond/grid search */
-+    int sr = int(clamp(pc.search_r, 2u, 10u));
-+    for (int dy = -sr; dy <= sr; dy += 2) {
-+        for (int dx = -sr; dx <= sr; dx += 2) {
-+            if (dx == 0 && dy == 0) continue;
-+            vec2 off = vec2(float(dx), float(dy)) * lpx;
-+            vec2 puv = clamp(uv + off, vec2(0.0), vec2(1.0));
-+            float sad = patchSad(uv, puv, lpx);
-+            /* Slight bias toward zero MV to prevent static HUD/sky drift */
-+            sad += 0.002 * length(vec2(dx, dy));
++    if (pc.level == 0u) {
++        /* Coarse half-res pyramid: stride-2 wide search covers +-16..+-20 full-res px */
++        int sr = int(clamp(pc.search_r, 4u, 12u));
++        for (int dy = -sr; dy <= sr; dy += 2) {
++            for (int dx = -sr; dx <= sr; dx += 2) {
++                if (dx == 0 && dy == 0)
++                    continue;
++                vec2 off = vec2(float(dx), float(dy)) * lpx;
++                float sad = evalCand(uv, off, lpx, 0.0025);
++                if (sad < bestSad) {
++                    bestSad = sad;
++                    bestOff = off;
++                }
++            }
++        }
++        /* Also test temporal predictor from previous coarse frame */
++        vec2 tOff = textureLod(u_prevFlow, uv, 0.0).xy;
++        if (dot(tOff, tOff) > 1e-8) {
++            float tSad = evalCand(uv, tOff, lpx, 0.001);
++            if (tSad < bestSad) {
++                bestSad = tSad;
++                bestOff = tOff;
++            }
++        }
++        /* Stride-1 polish around coarse winner */
++        vec2 baseOff = bestOff;
++        for (int dy = -1; dy <= 1; ++dy) {
++            for (int dx = -1; dx <= 1; ++dx) {
++                if (dx == 0 && dy == 0)
++                    continue;
++                vec2 off = baseOff + vec2(float(dx), float(dy)) * lpx;
++                float sad = evalCand(uv, off, lpx, 0.002);
++                if (sad < bestSad) {
++                    bestSad = sad;
++                    bestOff = off;
++                }
++            }
++        }
++        /* Check raw half-res match quality so level=1 only trusts solid seeds */
++        float avgErr = bestSad * (1.0 / 16.0);
++        float conf = clamp(1.0 - avgErr * 4.5, 0.0, 1.0);
++        imageStore(u_flowOut, ivec2(px), vec4(bestOff, conf, 0.0));
++        return;
++    }
++
++    /* Fine full-res level: compete 0 vs coarse pyramid seed vs temporal prev MV + 4 neighbors */
++    vec2 seeds[6];
++    seeds[0] = textureLod(u_seedFlow, uv, 0.0).xy;
++    seeds[1] = textureLod(u_prevFlow, uv, 0.0).xy;
++    seeds[2] = textureLod(u_seedFlow, clamp(uv + vec2(-pc.inv_flow_w, 0.0), 0.0, 1.0), 0.0).xy;
++    seeds[3] = textureLod(u_seedFlow, clamp(uv + vec2( pc.inv_flow_w, 0.0), 0.0, 1.0), 0.0).xy;
++    seeds[4] = textureLod(u_seedFlow, clamp(uv + vec2(0.0, -pc.inv_flow_h), 0.0, 1.0), 0.0).xy;
++    seeds[5] = textureLod(u_seedFlow, clamp(uv + vec2(0.0,  pc.inv_flow_h), 0.0, 1.0), 0.0).xy;
++    for (int i = 0; i < 6; ++i) {
++        if (dot(seeds[i], seeds[i]) < 1e-9)
++            continue;
++        /* Snap candidate to nearest integer luma pixel before local search */
++        vec2 sOff = round(seeds[i] / lpx) * lpx;
++        float sad = evalCand(uv, sOff, lpx, (i < 2) ? 0.001 : 0.002);
++        if (sad < bestSad) {
++            bestSad = sad;
++            bestOff = sOff;
++        }
++    }
++
++    /* Local 5x5 stride-2 + 3x3 stride-1 refinement around winning seed */
++    vec2 baseOff = bestOff;
++    for (int dy = -4; dy <= 4; dy += 2) {
++        for (int dx = -4; dx <= 4; dx += 2) {
++            if (dx == 0 && dy == 0)
++                continue;
++            vec2 off = baseOff + vec2(float(dx), float(dy)) * lpx;
++            float sad = evalCand(uv, off, lpx, 0.0018);
 +            if (sad < bestSad) {
 +                bestSad = sad;
 +                bestOff = off;
 +            }
 +        }
 +    }
-+
-+    /* Fine stride-1 refinement around coarse winner */
-+    vec2 baseOff = bestOff;
++    baseOff = bestOff;
 +    vec2 bestPx = bestOff / lpx;
 +    for (int dy = -1; dy <= 1; ++dy) {
 +        for (int dx = -1; dx <= 1; ++dx) {
-+            if (dx == 0 && dy == 0) continue;
++            if (dx == 0 && dy == 0)
++                continue;
 +            vec2 off = baseOff + vec2(float(dx), float(dy)) * lpx;
-+            vec2 puv = clamp(uv + off, vec2(0.0), vec2(1.0));
-+            float sad = patchSad(uv, puv, lpx);
-+            sad += 0.002 * length(off / lpx);
++            float sad = evalCand(uv, off, lpx, 0.0015);
 +            if (sad < bestSad) {
 +                bestSad = sad;
 +                bestOff = off;
@@ -6755,11 +7368,11 @@ index 00000000..a8cbb5cb
 +        }
 +    }
 +
-+    /* Parabolic sub-pixel refinement (critical for 1-2 px/frame pans at 360p/480p!) */
-+    float sL = patchSad(uv, clamp(uv + (bestPx + vec2(-1.0, 0.0)) * lpx, vec2(0.0), vec2(1.0)), lpx);
-+    float sR = patchSad(uv, clamp(uv + (bestPx + vec2( 1.0, 0.0)) * lpx, vec2(0.0), vec2(1.0)), lpx);
-+    float sU = patchSad(uv, clamp(uv + (bestPx + vec2( 0.0,-1.0)) * lpx, vec2(0.0), vec2(1.0)), lpx);
-+    float sD = patchSad(uv, clamp(uv + (bestPx + vec2( 0.0, 1.0)) * lpx, vec2(0.0), vec2(1.0)), lpx);
++    /* Parabolic sub-pixel refinement (critical for smooth pans at 360p/480p) */
++    float sL = patchSad(uv, clamp(uv + (bestPx + vec2(-1.0, 0.0)) * lpx, 0.0, 1.0), lpx);
++    float sR = patchSad(uv, clamp(uv + (bestPx + vec2( 1.0, 0.0)) * lpx, 0.0, 1.0), lpx);
++    float sU = patchSad(uv, clamp(uv + (bestPx + vec2( 0.0,-1.0)) * lpx, 0.0, 1.0), lpx);
++    float sD = patchSad(uv, clamp(uv + (bestPx + vec2( 0.0, 1.0)) * lpx, 0.0, 1.0), lpx);
 +    float denomX = sL - 2.0 * bestSad + sR;
 +    float denomY = sU - 2.0 * bestSad + sD;
 +    float subX = (denomX > 1e-4) ? clamp(0.5 * (sL - sR) / denomX, -0.5, 0.5) : 0.0;
@@ -6767,24 +7380,34 @@ index 00000000..a8cbb5cb
 +    bestOff = (bestPx + vec2(subX, subY)) * lpx;
 +
 +    float avgErr = bestSad * (1.0 / 16.0);
-+    float conf = clamp(1.0 - avgErr * 4.0, 0.0, 1.0);
-+    float staticHint = (length(bestPx) < 0.25 && zeroSad * (1.0 / 16.0) < 0.025) ? 1.0 : 0.0;
++    /* Boost confidence only when block has texture; downweight ambiguous flat matches */
++    float textureFactor = clamp(sqrt(varC) * 10.0, 0.35, 1.0);
++    float conf = clamp((1.0 - avgErr * 4.2) * (0.65 + 0.35 * textureFactor), 0.0, 1.0);
++    /* Suppress noisy nonzero drift on genuinely static zero-error patches (HUD/sky) */
++    float zeroAvg = zeroSad * (1.0 / 16.0);
++    float staticHint = (zeroAvg < 0.020 && (length(bestPx) < 0.35 || zeroAvg <= avgErr * 1.12)) ? 1.0 : 0.0;
++    if (staticHint > 0.5) {
++        bestOff = vec2(0.0);
++        conf = max(conf, 0.85);
++    }
++
 +    imageStore(u_flowOut, ivec2(px), vec4(bestOff.x, bestOff.y, conf, staticHint));
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_flow_smooth.comp b/src/freedreno/vulkan/prism/prism_flow_smooth.comp
 new file mode 100644
-index 00000000..d5d2aeee
+index 00000000..04b2d71e
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_flow_smooth.comp
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,112 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + *
-+ * Cross-block 3x3 bilateral confidence-weighted optical flow smoother.
-+ * Eliminates isolated 8x8 block outliers & octagon wobble across both
-+ * GPU fallback flow and Hexagon V79 HVX NPU coarse flow, while keeping
-+ * sharp foreground/background motion boundaries intact.
++ * FSR 3.0 direction-consensus optical flow vector field smoother
++ * (adapted from FidelityFX SDK ffx_frameinterpolation_optical_flow_vector_field.h, MIT).
++ * Pass 1 computes a velocity-weighted 3x3 average direction; Pass 2 weights
++ * each neighbor by max(0, dot(dirAvg, dirSample))^1.25 * lenFactor * conf so
++ * outliers vanish without blurring sharp foreground/background motion boundaries.
 + */
 +#version 460
 +#extension GL_GOOGLE_include_directive : require
@@ -6814,43 +7437,79 @@ index 00000000..d5d2aeee
 +        return;
 +    }
 +
++    /* Preserve crisp static HUD / zero-error blocks from being dragged by nearby moving BG */
++    if (c.w > 0.5 && c.z > 0.70) {
++        imageStore(u_smoothFlow, px, vec4(0.0, 0.0, c.z, 1.0));
++        return;
++    }
++
 +    vec2 lumaScale = vec2(float(pc.luma_w), float(pc.luma_h));
-+    vec2 cPx = c.xy * lumaScale;
++    vec4 nb[9];
++    vec2 avgMv = vec2(0.0);
++    float sw = 0.0;
++    float sumConf = 0.0;
++    float sumStatic = 0.0;
++    float wBase = 0.0;
 +
-+    vec2 sumMv = c.xy * (2.0 * max(c.z, 0.05));
-+    float sumW = 2.0 * max(c.z, 0.05);
-+    float sumConf = c.z * 2.0;
-+    float sumStatic = c.w * 2.0;
-+    float wBase = 2.0;
-+
-+    /* 3x3 bilateral filter + outlier suppression */
++    int idx = 0;
 +    for (int dy = -1; dy <= 1; ++dy) {
 +        for (int dx = -1; dx <= 1; ++dx) {
-+            if (dx == 0 && dy == 0)
-+                continue;
 +            ivec2 q = clamp(px + ivec2(dx, dy), ivec2(0), ivec2(int(pc.flow_w) - 1, int(pc.flow_h) - 1));
 +            vec4 s = textureLod(u_rawFlow, (vec2(q) + 0.5) * invFlow, 0.0);
-+            vec2 sPx = s.xy * lumaScale;
-+            float spatialW = (dx == 0 || dy == 0) ? 1.0 : 0.7;
-+            /* Preserve crisp edges (>3.5 px MV jump), fuse small block noise */
-+            float mvDist2 = dot(sPx - cPx, sPx - cPx);
-+            float rangeW = exp(-mvDist2 * 0.14);
-+            float confW = max(s.z, 0.05);
-+            float w = spatialW * rangeW * confW;
-+            sumMv += s.xy * w;
-+            sumW += w;
++            nb[idx++] = s;
++            float spatialW = (dx == 0 && dy == 0) ? 2.0 : ((dx == 0 || dy == 0) ? 1.0 : 0.7);
++            float lenPx = length(s.xy * lumaScale);
++            float lenFactor = max(0.0, 512.0 - lenPx) * ((lenPx > 0.35) ? 1.0 : 0.15);
++            float w = spatialW * lenFactor * max(s.z, 0.05);
++            avgMv += s.xy * w;
++            sw += w;
 +            sumConf += s.z * spatialW;
 +            sumStatic += s.w * spatialW;
 +            wBase += spatialW;
 +        }
 +    }
 +
-+    /* When center block has low confidence, blend toward majority neighbor flow */
-+    vec2 smoothMv = sumMv / max(sumW, 1e-4);
-+    float avgConf = sumConf / wBase;
-+    float avgStatic = sumStatic / wBase;
++    float avgConf = sumConf / max(wBase, 1e-4);
++    float avgStatic = sumStatic / max(wBase, 1e-4);
++    if (sw <= 1e-5 || avgStatic > 0.65) {
++        imageStore(u_smoothFlow, px, vec4(0.0, 0.0, clamp(avgConf, 0.0, 1.0), avgStatic > 0.55 ? 1.0 : 0.0));
++        return;
++    }
 +
-+    imageStore(u_smoothFlow, px, vec4(smoothMv, clamp(avgConf, 0.0, 1.0), avgStatic > 0.55 ? 1.0 : 0.0));
++    avgMv /= sw;
++    float avgLen = length(avgMv * lumaScale);
++    if (avgLen < 0.25) {
++        imageStore(u_smoothFlow, px, vec4(c.xy * 0.25, clamp(avgConf, 0.0, 1.0), c.w));
++        return;
++    }
++    vec2 avgDir = (avgMv * lumaScale) / avgLen;
++
++    /* Pass 2: FSR 3.0 directional consensus weighting + small-motion bilateral preservation */
++    vec2 smoothMv = vec2(0.0);
++    float wSum = 0.0;
++    vec2 cPx = c.xy * lumaScale;
++    idx = 0;
++    for (int dy = -1; dy <= 1; ++dy) {
++        for (int dx = -1; dx <= 1; ++dx) {
++            vec4 s = nb[idx++];
++            vec2 sPx = s.xy * lumaScale;
++            float lenPx = length(sPx);
++            float spatialW = (dx == 0 && dy == 0) ? 2.0 : ((dx == 0 || dy == 0) ? 1.0 : 0.7);
++            float dirAlign = (lenPx > 0.25) ? max(0.0, dot(avgDir, sPx / lenPx)) : 0.0;
++            float dirW = pow(dirAlign, 1.25);
++            float lenFactor = max(0.0, 512.0 - lenPx) * ((lenPx > 0.35) ? 1.0 : 0.0);
++            float mvDist2 = dot(sPx - cPx, sPx - cPx);
++            float bilatW = exp(-mvDist2 * 0.09);
++            float confW = max(s.z, 0.05);
++            /* Favor consensus direction while preserving distinct sharp foreground block */
++            float w = spatialW * confW * max(dirW * lenFactor * 0.01, bilatW * 0.25);
++            smoothMv += s.xy * w;
++            wSum += w;
++        }
++    }
++
++    vec2 outMv = (wSum > 1e-5) ? (smoothMv / wSum) : c.xy;
++    imageStore(u_smoothFlow, px, vec4(outMv, clamp(avgConf, 0.0, 1.0), avgStatic > 0.55 ? 1.0 : 0.0));
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_luma.comp b/src/freedreno/vulkan/prism/prism_luma.comp
 new file mode 100644
@@ -6885,6 +7544,45 @@ index 00000000..c43d15df
 +    vec3 c = textureLod(u_srcColor, uv, 0.0).rgb;
 +    float luma = dot(c, vec3(0.299, 0.587, 0.114));
 +    imageStore(u_dstLuma, ivec2(px), vec4(luma, 0.0, 0.0, 1.0));
++}
+diff --git a/src/freedreno/vulkan/prism/prism_luma_ds.comp b/src/freedreno/vulkan/prism/prism_luma_ds.comp
+new file mode 100644
+index 00000000..68d26f5f
+--- /dev/null
++++ b/src/freedreno/vulkan/prism/prism_luma_ds.comp
+@@ -0,0 +1,33 @@
++/*
++ * Copyright (C) 2026 Project ChromaOS Contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * 2x2 box downsample for FSR 3.0-style hierarchical luminance pyramid.
++ */
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#include "prism_defines.h"
++
++layout(local_size_x = 8, local_size_y = 8) in;
++
++layout(set = 0, binding = 0) uniform sampler2D u_srcLuma;
++layout(set = 0, binding = 1, r16f) writeonly uniform image2D u_dstLuma;
++
++layout(push_constant) uniform PC {
++    prism_luma_args pc;
++};
++
++void main()
++{
++    uvec2 px = gl_GlobalInvocationID.xy;
++    if (px.x >= pc.dst_w || px.y >= pc.dst_h)
++        return;
++
++    vec2 uv = (vec2(px) + 0.5) * vec2(pc.inv_dst_w, pc.inv_dst_h);
++    vec2 q = vec2(pc.inv_dst_w, pc.inv_dst_h) * 0.25;
++    float s = textureLod(u_srcLuma, uv + vec2(-q.x, -q.y), 0.0).r
++            + textureLod(u_srcLuma, uv + vec2( q.x, -q.y), 0.0).r
++            + textureLod(u_srcLuma, uv + vec2(-q.x,  q.y), 0.0).r
++            + textureLod(u_srcLuma, uv + vec2( q.x,  q.y), 0.0).r;
++    imageStore(u_dstLuma, ivec2(px), vec4(s * 0.25, 0.0, 0.0, 1.0));
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_nn_in.comp b/src/freedreno/vulkan/prism/prism_nn_in.comp
 new file mode 100644
@@ -6921,9 +7619,107 @@ index 00000000..52007097
 +    vec3 rgb = textureLod(u_src, uv, 0.0).rgb;
 +    imageStore(u_out, ivec3(px, 0), vec4(rgb, 0.0));
 +}
+diff --git a/src/freedreno/vulkan/prism/prism_scd.comp b/src/freedreno/vulkan/prism/prism_scd.comp
+new file mode 100644
+index 00000000..4c8d83b7
+--- /dev/null
++++ b/src/freedreno/vulkan/prism/prism_scd.comp
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (C) 2026 Project ChromaOS Contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ *
++ * 1-workgroup FSR 3.0-inspired Scene Change Detector (SCD).
++ * Builds Gaussian-smoothed 64-bin luminance histograms for curr & prev frames
++ * (adapted from FidelityFX SDK ffx_opticalflow_compute_scd_divergence.h, MIT)
++ * and outputs cutFlag = 1.0 when normalized L1 histogram divergence exceeds threshold.
++ */
++#version 460
++#extension GL_GOOGLE_include_directive : require
++#include "prism_defines.h"
++
++layout(local_size_x = 64, local_size_y = 1) in;
++
++layout(set = 0, binding = 0) uniform sampler2D u_currLuma;
++layout(set = 0, binding = 1) uniform sampler2D u_prevLuma;
++layout(set = 0, binding = 2, r16f) writeonly uniform image2D u_scdOut;
++
++layout(push_constant) uniform PC {
++    prism_flow_args pc;
++};
++
++shared uint hCurr[64];
++shared uint hPrev[64];
++shared float fCurr[64];
++shared float fPrev[64];
++shared float sMad[64];
++
++void main()
++{
++    uint tid = gl_LocalInvocationID.x;
++    if (pc.reset != 0u) {
++        if (tid == 0u)
++            imageStore(u_scdOut, ivec2(0, 0), vec4(1.0, 0.0, 0.0, 1.0));
++        return;
++    }
++
++    hCurr[tid] = 0u;
++    hPrev[tid] = 0u;
++    barrier();
++
++    /* 32x32 = 1024 stratified samples across the frame (16 taps/thread) */
++    float madSum = 0.0;
++    for (uint s = tid; s < 1024u; s += 64u) {
++        uint gx = s & 31u;
++        uint gy = s >> 5u;
++        vec2 uv = (vec2(float(gx), float(gy)) + 0.5) * (1.0 / 32.0);
++        float lc = clamp(textureLod(u_currLuma, uv, 0.0).r, 0.0, 1.0);
++        float lp = clamp(textureLod(u_prevLuma, uv, 0.0).r, 0.0, 1.0);
++        uint bc = min(uint(lc * 63.99), 63u);
++        uint bp = min(uint(lp * 63.99), 63u);
++        atomicAdd(hCurr[bc], 1u);
++        atomicAdd(hPrev[bp], 1u);
++        madSum += abs(lc - lp);
++    }
++    sMad[tid] = madSum;
++    barrier();
++
++    /* Smooth histograms with 5-tap Gaussian kernel (FSR 3.0 SCD pattern) */
++    const float k[5] = float[5](0.0625, 0.25, 0.375, 0.25, 0.0625);
++    float vc = 0.0, vp = 0.0;
++    for (int d = -2; d <= 2; ++d) {
++        int b = clamp(int(tid) + d, 0, 63);
++        vc += k[d + 2] * float(hCurr[b]);
++        vp += k[d + 2] * float(hPrev[b]);
++    }
++    fCurr[tid] = vc;
++    fPrev[tid] = vp;
++    barrier();
++
++    /* Compute normalized L1 histogram divergence + global MAD in parallel */
++    float div = abs(fCurr[tid] - fPrev[tid]) * (1.0 / 1024.0);
++    fCurr[tid] = div;
++    barrier();
++
++    for (uint stride = 32u; stride > 0u; stride >>= 1u) {
++        if (tid < stride) {
++            fCurr[tid] += fCurr[tid + stride];
++            sMad[tid] += sMad[tid + stride];
++        }
++        barrier();
++    }
++
++    if (tid == 0u) {
++        float histDiv = fCurr[0];
++        float meanMad = sMad[0] * (1.0 / 1024.0);
++        /* Hard scene cut if histogram diverges sharply AND pixels actually changed */
++        float isCut = (histDiv > 0.62 && meanMad > 0.14) ? 1.0 : ((meanMad > 0.42) ? 1.0 : 0.0);
++        imageStore(u_scdOut, ivec2(0, 0), vec4(isCut, histDiv, meanMad, 1.0));
++    }
++}
 diff --git a/src/freedreno/vulkan/prism/prism_tsr_sr.comp b/src/freedreno/vulkan/prism/prism_tsr_sr.comp
 new file mode 100644
-index 00000000..54426837
+index 00000000..1a4b8650
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_tsr_sr.comp
 @@ -0,0 +1,304 @@
@@ -6949,7 +7745,7 @@ index 00000000..54426837
 +layout(set = 0, binding = 2) uniform sampler2D u_flowOrMv;
 +layout(set = 0, binding = 3) uniform sampler2D u_depth;
 +layout(set = 0, binding = 4) writeonly uniform image2D u_dstColor;
-+layout(set = 0, binding = 5, rgba16f) writeonly uniform image2D u_currHistory;
++layout(set = 0, binding = 5) writeonly uniform image2D u_currHistory;
 +layout(set = 0, binding = 6) uniform sampler2D u_npuEnh;
 +layout(set = 0, binding = 7) uniform sampler2DArray u_nnRes;
 +
@@ -29494,10 +30290,10 @@ index 00000000..55d4139f
 +TU_GENX(tu_CmdTraceRaysIndirect2KHR);
 diff --git a/src/freedreno/vulkan/tu_prism.cc b/src/freedreno/vulkan/tu_prism.cc
 new file mode 100644
-index 00000000..0b4b00ff
+index 00000000..027c136c
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.cc
-@@ -0,0 +1,2539 @@
+@@ -0,0 +1,3123 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -29557,11 +30353,20 @@ index 00000000..0b4b00ff
 +static const uint32_t prism_luma_spv[] = {
 +#include "prism/prism_luma.spv.h"
 +};
++static const uint32_t prism_luma_ds_spv[] = {
++#include "prism/prism_luma_ds.spv.h"
++};
 +static const uint32_t prism_flow_spv[] = {
 +#include "prism/prism_flow.spv.h"
 +};
 +static const uint32_t prism_flow_smooth_spv[] = {
 +#include "prism/prism_flow_smooth.spv.h"
++};
++static const uint32_t prism_scd_spv[] = {
++#include "prism/prism_scd.spv.h"
++};
++static const uint32_t prism_fg_dilate_spv[] = {
++#include "prism/prism_fg_dilate.spv.h"
 +};
 +static const uint32_t prism_nn_in_spv[] = {
 +#include "prism/prism_nn_in.spv.h"
@@ -29574,6 +30379,12 @@ index 00000000..0b4b00ff
 +};
 +static const uint32_t prism_fg_warp_spv[] = {
 +#include "prism/prism_fg_warp.spv.h"
++};
++static const uint32_t prism_fg_inpaint_pyr_spv[] = {
++#include "prism/prism_fg_inpaint_pyr.spv.h"
++};
++static const uint32_t prism_fg_inpaint_spv[] = {
++#include "prism/prism_fg_inpaint.spv.h"
 +};
 +
 +#define PRISM_IPC_MAGIC 0x5052534Du /* "PRSM" */
@@ -29625,11 +30436,21 @@ index 00000000..0b4b00ff
 +   uint32_t max_src_w, max_src_h;
 +   uint32_t max_dst_w, max_dst_h;
 +   uint32_t flow_w, flow_h;
++   uint32_t half_w, half_h;
++   uint32_t flow_cw, flow_ch;
 +   VkFormat dst_format;
 +
 +   struct tu_prism_img luma[2];
++   struct tu_prism_img luma_half[2];
++   struct tu_prism_img depth_hist[2];
++   struct tu_prism_img flow_coarse;
 +   struct tu_prism_img flow_raw;
 +   struct tu_prism_img flow_smooth;
++   struct tu_prism_img flow_dilated;
++   struct tu_prism_img scd_img;
++   struct tu_prism_img fg_work;
++   struct tu_prism_img fg_inpaint[4];
++   struct tu_prism_buf fg_ind_buf;
 +   struct tu_prism_img npu_enh_img;
 +   struct tu_prism_img hi_hist[2];
 +   VkSampler linear_sampler;
@@ -29637,6 +30458,10 @@ index 00000000..0b4b00ff
 +   VkDescriptorSetLayout dsl_luma;
 +   VkPipelineLayout pl_luma;
 +   VkPipeline pipe_luma;
++
++   VkDescriptorSetLayout dsl_luma_ds;
++   VkPipelineLayout pl_luma_ds;
++   VkPipeline pipe_luma_ds;
 +
 +   VkDescriptorSetLayout dsl_flow;
 +   VkPipelineLayout pl_flow;
@@ -29646,6 +30471,14 @@ index 00000000..0b4b00ff
 +   VkPipelineLayout pl_flow_smooth;
 +   VkPipeline pipe_flow_smooth;
 +
++   VkDescriptorSetLayout dsl_scd;
++   VkPipelineLayout pl_scd;
++   VkPipeline pipe_scd;
++
++   VkDescriptorSetLayout dsl_fg_dilate;
++   VkPipelineLayout pl_fg_dilate;
++   VkPipeline pipe_fg_dilate;
++
 +   VkDescriptorSetLayout dsl_tsr;
 +   VkPipelineLayout pl_tsr;
 +   VkPipeline pipe_tsr;
@@ -29653,6 +30486,18 @@ index 00000000..0b4b00ff
 +   VkDescriptorSetLayout dsl_fg;
 +   VkPipelineLayout pl_fg;
 +   VkPipeline pipe_fg;
++
++   VkDescriptorSetLayout dsl_fg_pyr;
++   VkPipelineLayout pl_fg_pyr;
++   VkPipeline pipe_fg_pyr;
++
++   VkDescriptorSetLayout dsl_fg_inpaint;
++   VkPipelineLayout pl_fg_inpaint;
++   VkPipeline pipe_fg_inpaint;
++
++   bool fg_depth_valid[2];
++   bool luma_half_valid[2];
++   bool scd_valid;
 +
 +   VkDescriptorSetLayout dsl_nn_in;
 +   VkPipelineLayout pl_nn_in;
@@ -29990,6 +30835,48 @@ index 00000000..0b4b00ff
 +   res = device->vk.dispatch_table.BindBufferMemory(dev, out->buffer, out->memory, 0);
 +   if (res == VK_SUCCESS)
 +      res = device->vk.dispatch_table.MapMemory(dev, out->memory, 0, size, 0, &out->mapped);
++   if (res != VK_SUCCESS) {
++      tu_FreeMemory(dev, out->memory, NULL);
++      tu_DestroyBuffer(dev, out->buffer, NULL);
++      memset(out, 0, sizeof(*out));
++      return res;
++   }
++   out->size = size;
++   return VK_SUCCESS;
++}
++
++static VkResult
++prism_create_device_buf(struct tu_device *device, VkDeviceSize size,
++                        VkBufferUsageFlags usage, struct tu_prism_buf *out)
++{
++   memset(out, 0, sizeof(*out));
++   VkDevice dev = tu_device_to_handle(device);
++   VkBufferCreateInfo bci = {
++      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
++      .size = size,
++      .usage = usage,
++      .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
++   };
++   VkResult res = tu_CreateBuffer(dev, &bci, NULL, &out->buffer);
++   if (res != VK_SUCCESS)
++      return res;
++
++   VkMemoryRequirements mr;
++   device->vk.dispatch_table.GetBufferMemoryRequirements(dev, out->buffer, &mr);
++   VkMemoryAllocateInfo mai = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
++      .allocationSize = mr.size,
++      .memoryTypeIndex = find_mem_type(device, mr.memoryTypeBits,
++                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
++                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
++   };
++   res = tu_AllocateMemory(dev, &mai, NULL, &out->memory);
++   if (res != VK_SUCCESS) {
++      tu_DestroyBuffer(dev, out->buffer, NULL);
++      memset(out, 0, sizeof(*out));
++      return res;
++   }
++   res = device->vk.dispatch_table.BindBufferMemory(dev, out->buffer, out->memory, 0);
 +   if (res != VK_SUCCESS) {
 +      tu_FreeMemory(dev, out->memory, NULL);
 +      tu_DestroyBuffer(dev, out->buffer, NULL);
@@ -30555,8 +31442,19 @@ index 00000000..0b4b00ff
 +
 +   prism_destroy_img(device, &s->luma[0]);
 +   prism_destroy_img(device, &s->luma[1]);
++   prism_destroy_img(device, &s->luma_half[0]);
++   prism_destroy_img(device, &s->luma_half[1]);
++   prism_destroy_img(device, &s->depth_hist[0]);
++   prism_destroy_img(device, &s->depth_hist[1]);
++   prism_destroy_img(device, &s->flow_coarse);
 +   prism_destroy_img(device, &s->flow_raw);
 +   prism_destroy_img(device, &s->flow_smooth);
++   prism_destroy_img(device, &s->flow_dilated);
++   prism_destroy_img(device, &s->scd_img);
++   prism_destroy_img(device, &s->fg_work);
++   for (int i = 0; i < 4; i++)
++      prism_destroy_img(device, &s->fg_inpaint[i]);
++   prism_destroy_buf(device, &s->fg_ind_buf);
 +   prism_destroy_img(device, &s->npu_enh_img);
 +   prism_destroy_img(device, &s->hi_hist[0]);
 +   prism_destroy_img(device, &s->hi_hist[1]);
@@ -30754,6 +31652,12 @@ index 00000000..0b4b00ff
 +   s->max_dst_h = dh;
 +   s->flow_w = (sw + 7u) / 8u;
 +   s->flow_h = (sh + 7u) / 8u;
++   s->half_w = (sw + 1u) / 2u;
++   s->half_h = (sh + 1u) / 2u;
++   if (s->half_w < 8u) s->half_w = 8u;
++   if (s->half_h < 8u) s->half_h = 8u;
++   s->flow_cw = (s->half_w + 7u) / 8u;
++   s->flow_ch = (s->half_h + 7u) / 8u;
 +   s->nn_pw = (sw + 15u) & ~15u;
 +   s->nn_ph = (sh + 15u) & ~15u;
 +   {
@@ -30779,15 +31683,54 @@ index 00000000..0b4b00ff
 +   if (res == VK_SUCCESS)
 +      res = prism_create_img(device, sw, sh, VK_FORMAT_R16_SFLOAT, usages, &s->luma[1]);
 +   if (res == VK_SUCCESS)
++      res = prism_create_img(device, s->half_w, s->half_h, VK_FORMAT_R16_SFLOAT, usages, &s->luma_half[0]);
++   if (res == VK_SUCCESS)
++      res = prism_create_img(device, s->half_w, s->half_h, VK_FORMAT_R16_SFLOAT, usages, &s->luma_half[1]);
++   if (res == VK_SUCCESS)
++      res = prism_create_img(device, s->half_w, s->half_h, VK_FORMAT_R16_SFLOAT, usages, &s->depth_hist[0]);
++   if (res == VK_SUCCESS)
++      res = prism_create_img(device, s->half_w, s->half_h, VK_FORMAT_R16_SFLOAT, usages, &s->depth_hist[1]);
++   if (res == VK_SUCCESS)
++      res = prism_create_img(device, s->flow_cw, s->flow_ch, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->flow_coarse);
++   if (res == VK_SUCCESS)
 +      res = prism_create_img(device, s->flow_w, s->flow_h, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->flow_raw);
 +   if (res == VK_SUCCESS)
 +      res = prism_create_img(device, s->flow_w, s->flow_h, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->flow_smooth);
 +   if (res == VK_SUCCESS)
++      res = prism_create_img(device, s->flow_w, s->flow_h, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->flow_dilated);
++   if (res == VK_SUCCESS)
++      res = prism_create_img(device, 1u, 1u, VK_FORMAT_R16_SFLOAT, usages, &s->scd_img);
++   VkFormat dst_fmt = s->dst_format;
++   bool dst_is_hdr = (dst_fmt == VK_FORMAT_R16G16B16A16_SFLOAT ||
++                      dst_fmt == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
++                      dst_fmt == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 ||
++                      dst_fmt == VK_FORMAT_R32G32B32A32_SFLOAT);
++   VkFormat hist_fmt = dst_is_hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_A2B10G10R10_UNORM_PACK32;
++   VkFormat work_fmt = dst_is_hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
++   if (res == VK_SUCCESS)
++      res = prism_create_img(device, dw, dh, work_fmt, usages, &s->fg_work);
++   for (int i = 0; i < 4 && res == VK_SUCCESS; i++) {
++      uint32_t pw = (dw + (1u << (i + 3)) - 1u) >> (i + 3);
++      uint32_t ph = (dh + (1u << (i + 3)) - 1u) >> (i + 3);
++      if (pw < 1u) pw = 1u;
++      if (ph < 1u) ph = 1u;
++      res = prism_create_img(device, pw, ph, work_fmt, usages, &s->fg_inpaint[i]);
++   }
++   if (res == VK_SUCCESS) {
++      uint32_t max_tiles = ((dw + 7u) / 8u) * ((dh + 7u) / 8u);
++      VkDeviceSize ind_bytes = (VkDeviceSize)(max_tiles + 1u) * 16u;
++      res = prism_create_device_buf(device, ind_bytes,
++                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
++                                    VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
++                                    VK_BUFFER_USAGE_TRANSFER_DST_BIT,
++                                    &s->fg_ind_buf);
++   }
++   if (res == VK_SUCCESS)
 +      res = prism_create_img(device, s->flow_w, s->flow_h, VK_FORMAT_R8G8B8A8_UNORM, usages, &s->npu_enh_img);
 +   if (res == VK_SUCCESS)
-+      res = prism_create_img(device, dw, dh, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->hi_hist[0]);
++      res = prism_create_img(device, dw, dh, hist_fmt, usages, &s->hi_hist[0]);
 +   if (res == VK_SUCCESS)
-+      res = prism_create_img(device, dw, dh, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->hi_hist[1]);
++      res = prism_create_img(device, dw, dh, hist_fmt, usages, &s->hi_hist[1]);
 +   if (res == VK_SUCCESS)
 +      res = prism_create_img_array(device, s->nn_pw, s->nn_ph, 3u, VK_FORMAT_R16G16B16A16_SFLOAT, usages, &s->nn_res);
 +   if (res != VK_SUCCESS) {
@@ -30823,11 +31766,23 @@ index 00000000..0b4b00ff
 +   const VkDescriptorSetLayoutBinding b_flow[] = {
 +      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
 +      ds_bind(1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
-+      ds_bind(2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
 +   };
 +   const VkDescriptorSetLayoutBinding b_fsmooth[] = {
 +      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
 +      ds_bind(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++   };
++   const VkDescriptorSetLayoutBinding b_scd[] = {
++      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++   };
++   const VkDescriptorSetLayoutBinding b_fg_dil[] = {
++      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
 +   };
 +   const VkDescriptorSetLayoutBinding b_tsr[] = {
 +      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
@@ -30853,7 +31808,30 @@ index 00000000..0b4b00ff
 +      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
 +      ds_bind(1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
 +      ds_bind(2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(9, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
++   };
++   const VkDescriptorSetLayoutBinding b_fg_pyr[] = {
++      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
 +      ds_bind(3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
++   };
++   const VkDescriptorSetLayoutBinding b_fg_inp[] = {
++      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
++      ds_bind(6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
 +   };
 +
 +   res = prism_build_compute_pipe(device, "prism_luma_v1", b_luma, 2,
@@ -30861,15 +31839,30 @@ index 00000000..0b4b00ff
 +                                  sizeof(struct prism_luma_args),
 +                                  &s->dsl_luma, &s->pl_luma, &s->pipe_luma);
 +   if (res == VK_SUCCESS)
-+      res = prism_build_compute_pipe(device, "prism_flow_v1", b_flow, 3,
++      res = prism_build_compute_pipe(device, "prism_luma_ds_v1", b_luma, 2,
++                                     prism_luma_ds_spv, sizeof(prism_luma_ds_spv),
++                                     sizeof(struct prism_luma_args),
++                                     &s->dsl_luma_ds, &s->pl_luma_ds, &s->pipe_luma_ds);
++   if (res == VK_SUCCESS)
++      res = prism_build_compute_pipe(device, "prism_flow_v2", b_flow, 5,
 +                                     prism_flow_spv, sizeof(prism_flow_spv),
 +                                     sizeof(struct prism_flow_args),
 +                                     &s->dsl_flow, &s->pl_flow, &s->pipe_flow);
 +   if (res == VK_SUCCESS)
-+      res = prism_build_compute_pipe(device, "prism_flow_smooth_v1", b_fsmooth, 2,
++      res = prism_build_compute_pipe(device, "prism_flow_smooth_v2", b_fsmooth, 2,
 +                                     prism_flow_smooth_spv, sizeof(prism_flow_smooth_spv),
 +                                     sizeof(struct prism_flow_args),
 +                                     &s->dsl_flow_smooth, &s->pl_flow_smooth, &s->pipe_flow_smooth);
++   if (res == VK_SUCCESS)
++      res = prism_build_compute_pipe(device, "prism_scd_v1", b_scd, 3,
++                                     prism_scd_spv, sizeof(prism_scd_spv),
++                                     sizeof(struct prism_flow_args),
++                                     &s->dsl_scd, &s->pl_scd, &s->pipe_scd);
++   if (res == VK_SUCCESS)
++      res = prism_build_compute_pipe(device, "prism_fg_dilate_v1", b_fg_dil, 3,
++                                     prism_fg_dilate_spv, sizeof(prism_fg_dilate_spv),
++                                     sizeof(struct prism_fg_args),
++                                     &s->dsl_fg_dilate, &s->pl_fg_dilate, &s->pipe_fg_dilate);
 +   if (res == VK_SUCCESS)
 +      res = prism_build_compute_pipe(device, "prism_tsr_v6", b_tsr, 8,
 +                                     prism_tsr_sr_spv, sizeof(prism_tsr_sr_spv),
@@ -30886,10 +31879,20 @@ index 00000000..0b4b00ff
 +                                     sizeof(struct prism_conv_args),
 +                                     &s->dsl_conv, &s->pl_conv, &s->pipe_conv);
 +   if (res == VK_SUCCESS)
-+      res = prism_build_compute_pipe(device, "prism_fg_v1", b_fg, 4,
++      res = prism_build_compute_pipe(device, "prism_fg_v3", b_fg, 11,
 +                                     prism_fg_warp_spv, sizeof(prism_fg_warp_spv),
 +                                     sizeof(struct prism_fg_args),
 +                                     &s->dsl_fg, &s->pl_fg, &s->pipe_fg);
++   if (res == VK_SUCCESS)
++      res = prism_build_compute_pipe(device, "prism_fg_pyr_v2", b_fg_pyr, 5,
++                                     prism_fg_inpaint_pyr_spv, sizeof(prism_fg_inpaint_pyr_spv),
++                                     sizeof(struct prism_fg_args),
++                                     &s->dsl_fg_pyr, &s->pl_fg_pyr, &s->pipe_fg_pyr);
++   if (res == VK_SUCCESS)
++      res = prism_build_compute_pipe(device, "prism_fg_inpaint_v2", b_fg_inp, 7,
++                                     prism_fg_inpaint_spv, sizeof(prism_fg_inpaint_spv),
++                                     sizeof(struct prism_fg_args),
++                                     &s->dsl_fg_inpaint, &s->pl_fg_inpaint, &s->pipe_fg_inpaint);
 +   if (res != VK_SUCCESS) {
 +      prism_session_destroy_locked(device, s);
 +      return res;
@@ -31180,34 +32183,266 @@ index 00000000..0b4b00ff
 +   tu_save_compute_state(cmd, &saved);
 +
 +   if (is_fg) {
-+      VkDescriptorImageInfo di_prev = { s->linear_sampler, s->hi_hist[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+      VkDescriptorImageInfo di_curr = { s->linear_sampler, s->hi_hist[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+      VkImageView mv_view = ((pInfo->flags & PRISM_FLAG_USE_MV) && pInfo->motionVectorView)
-+                          ? pInfo->motionVectorView : s->flow_smooth.view;
-+      VkDescriptorImageInfo di_flow = { s->linear_sampler, mv_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+      VkDescriptorImageInfo di_dst  = { VK_NULL_HANDLE, pInfo->dstColorView, VK_IMAGE_LAYOUT_GENERAL };
++      bool use_mv_fg = ((pInfo->flags & PRISM_FLAG_USE_MV) != 0) && pInfo->motionVectorView != VK_NULL_HANDLE;
++      VkImageView mv_view = use_mv_fg ? pInfo->motionVectorView : s->flow_smooth.view;
++      bool fg_has_dep = s->fg_depth_valid[cur] && s->fg_depth_valid[prv];
++      VkImageView cur_dep_view = fg_has_dep ? s->depth_hist[cur].view : s->hi_hist[cur].view;
++      VkImageView prv_dep_view = fg_has_dep ? s->depth_hist[prv].view : s->hi_hist[cur].view;
 +
-+      VkWriteDescriptorSet writes[4] = {
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_prev },
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_curr },
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_flow },
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di_dst },
-+      };
++      if (!s->scd_valid) {
++         prism_img_barrier(device, commandBuffer, s->scd_img.image,
++                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                           0, VK_ACCESS_2_SHADER_READ_BIT,
++                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++         s->scd_valid = true;
++      }
 +
++      uint32_t fg_flags = pInfo->flags;
++      if (!use_mv_fg)
++         fg_flags &= ~PRISM_FLAG_USE_MV;
 +      struct prism_fg_args pc = {
 +         .dst_w = dw,
 +         .dst_h = dh,
 +         .inv_dst_w = 1.0f / (float)dw,
 +         .inv_dst_h = 1.0f / (float)dh,
 +         .alpha = pInfo->interpAlpha > 0.0f ? pInfo->interpAlpha : 0.5f,
-+         .mv_scale_x = ((pInfo->flags & PRISM_FLAG_USE_MV) && pInfo->mvScaleX != 0.0f) ? pInfo->mvScaleX : 1.0f,
-+         .mv_scale_y = ((pInfo->flags & PRISM_FLAG_USE_MV) && pInfo->mvScaleY != 0.0f) ? pInfo->mvScaleY : 1.0f,
-+         .flags = pInfo->flags,
++         .mv_scale_x = (use_mv_fg && pInfo->mvScaleX != 0.0f) ? pInfo->mvScaleX : 1.0f,
++         .mv_scale_y = (use_mv_fg && pInfo->mvScaleY != 0.0f) ? pInfo->mvScaleY : 1.0f,
++         .flags = fg_flags,
++         .src_w = sw,
++         .src_h = sh,
++         .inv_src_w = 1.0f / (float)sw,
++         .inv_src_h = 1.0f / (float)sh,
++         .has_depth = fg_has_dep ? 1u : 0u,
++         .flow_w = fw,
++         .flow_h = fh,
++         .pad0 = 0u,
++      };
++
++      /* Step 1: Reset indirect header IN PARALLEL with fg_dilate, then single merged barrier! */
++      const uint32_t ind_init[4] = { 0u, 1u, 1u, 0u };
++      VkBufferMemoryBarrier2 bb_rst = {
++         .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
++         .srcStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++         .srcAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
++         .dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
++         .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
++         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .buffer = s->fg_ind_buf.buffer,
++         .offset = 0,
++         .size = sizeof(ind_init),
++      };
++      VkImageMemoryBarrier2 ib_dil = {
++         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
++         .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
++         .srcAccessMask = 0,
++         .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++         .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++         .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++         .newLayout = VK_IMAGE_LAYOUT_GENERAL,
++         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .image = s->flow_dilated.image,
++         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
++      };
++      VkDependencyInfo dep_rst = {
++         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++         .bufferMemoryBarrierCount = 1,
++         .pBufferMemoryBarriers = &bb_rst,
++         .imageMemoryBarrierCount = 1,
++         .pImageMemoryBarriers = &ib_dil,
++      };
++      device->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &dep_rst);
++      device->vk.dispatch_table.CmdUpdateBuffer(commandBuffer, s->fg_ind_buf.buffer, 0, sizeof(ind_init), ind_init);
++      VkDescriptorImageInfo d_mvd_in  = { s->linear_sampler, mv_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_mvd_dep = { s->linear_sampler, cur_dep_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_mvd_out = { VK_NULL_HANDLE, s->flow_dilated.view, VK_IMAGE_LAYOUT_GENERAL };
++      VkWriteDescriptorSet w_dil[3] = {
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_mvd_in },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_mvd_dep },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_mvd_out },
++      };
++      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg_dilate);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg_dilate, 0, 3, w_dil);
++      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_dilate, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
++      device->vk.dispatch_table.CmdDispatch(commandBuffer, (fw + 7u) / 8u, (fh + 7u) / 8u, 1);
++
++      /* Single merged barrier: flow_dilated + fg_ind_buf + fg_work + pyr0 */
++      VkImageMemoryBarrier2 ib_pre[3] = {
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->flow_dilated.image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, .srcAccessMask = 0,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_work.image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, .srcAccessMask = 0,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[0].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++      };
++      VkBufferMemoryBarrier2 bb_init = {
++         .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
++         .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
++         .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
++         .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++         .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
++         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .buffer = s->fg_ind_buf.buffer,
++         .offset = 0,
++         .size = sizeof(ind_init),
++      };
++      VkDependencyInfo dep_init = {
++         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++         .bufferMemoryBarrierCount = 1,
++         .pBufferMemoryBarriers = &bb_init,
++         .imageMemoryBarrierCount = 3,
++         .pImageMemoryBarriers = ib_pre,
++      };
++      device->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &dep_init);
++
++      /* Step 2: Dual-candidate warp -> direct clean writes to dstColorView, hole tiles -> fg_work + ind_buf, pyr0 in smem */
++      VkDescriptorImageInfo di_prev = { s->linear_sampler, s->hi_hist[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_curr = { s->linear_sampler, s->hi_hist[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_mvc  = { s->linear_sampler, mv_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_mvd  = { s->linear_sampler, s->flow_dilated.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_cdep = { s->linear_sampler, cur_dep_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_pdep = { s->linear_sampler, prv_dep_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_scd  = { s->linear_sampler, s->scd_img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_work = { VK_NULL_HANDLE, s->fg_work.view, VK_IMAGE_LAYOUT_GENERAL };
++      VkDescriptorImageInfo di_dst  = { VK_NULL_HANDLE, pInfo->dstColorView, VK_IMAGE_LAYOUT_GENERAL };
++      VkDescriptorImageInfo di_p0w  = { VK_NULL_HANDLE, s->fg_inpaint[0].view, VK_IMAGE_LAYOUT_GENERAL };
++      VkDescriptorBufferInfo db_ind = { s->fg_ind_buf.buffer, 0, s->fg_ind_buf.size };
++      VkWriteDescriptorSet writes[11] = {
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_prev },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_curr },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_mvc },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_mvd },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_cdep },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_pdep },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_scd },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 7, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di_work },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 8, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di_dst },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 9, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di_p0w },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 10, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &db_ind },
 +      };
 +      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg);
-+      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg, 0, 4, writes);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg, 0, 11, writes);
 +      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 +      device->vk.dispatch_table.CmdDispatch(commandBuffer, (dw + 7u) / 8u, (dh + 7u) / 8u, 1);
++
++      /* Single combined barrier for fg_work + pyr0 + pyr1..3 + indirect buffer */
++      VkImageMemoryBarrier2 ib_post[5] = {
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_work.image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[0].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, .srcAccessMask = 0,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[1].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, .srcAccessMask = 0,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[2].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, .srcAccessMask = 0,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[3].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++      };
++      VkBufferMemoryBarrier2 bb_ind = {
++         .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
++         .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++         .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++         .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
++         .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
++         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++         .buffer = s->fg_ind_buf.buffer,
++         .offset = 0,
++         .size = s->fg_ind_buf.size,
++      };
++      VkDependencyInfo dep_post = {
++         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++         .bufferMemoryBarrierCount = 1,
++         .pBufferMemoryBarriers = &bb_ind,
++         .imageMemoryBarrierCount = 5,
++         .pImageMemoryBarriers = ib_post,
++      };
++      device->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &dep_post);
++
++      /* Step 3: Single fused dispatch pyr0 -> pyr1/2/3 (early-exits when indX == 0) */
++      uint32_t p0w = (dw + 7u) / 8u, p0h = (dh + 7u) / 8u;
++      struct prism_fg_args ppc = pc;
++      ppc.dst_w = p0w;
++      ppc.dst_h = p0h;
++      ppc.inv_dst_w = 1.0f / (float)p0w;
++      ppc.inv_dst_h = 1.0f / (float)p0h;
++      VkDescriptorImageInfo d_pr0 = { s->linear_sampler, s->fg_inpaint[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_pr1 = { VK_NULL_HANDLE, s->fg_inpaint[1].view, VK_IMAGE_LAYOUT_GENERAL };
++      VkDescriptorImageInfo d_pr2 = { VK_NULL_HANDLE, s->fg_inpaint[2].view, VK_IMAGE_LAYOUT_GENERAL };
++      VkDescriptorImageInfo d_pr3 = { VK_NULL_HANDLE, s->fg_inpaint[3].view, VK_IMAGE_LAYOUT_GENERAL };
++      VkWriteDescriptorSet w_pyr[5] = {
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_pr0 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_pr1 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_pr2 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_pr3 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &db_ind },
++      };
++      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg_pyr);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg_pyr, 0, 5, w_pyr);
++      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_pyr, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ppc), &ppc);
++      device->vk.dispatch_table.CmdDispatch(commandBuffer, (p0w + 7u) / 8u, (p0h + 7u) / 8u, 1);
++
++      /* Transition pyr1..3 + ensure dstOut write visibility before indirect patch */
++      VkImageMemoryBarrier2 ib_inp[3] = {
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[1].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[2].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->fg_inpaint[3].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++      };
++      VkDependencyInfo dep_inp = {
++         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++         .imageMemoryBarrierCount = 3,
++         .pImageMemoryBarriers = ib_inp,
++      };
++      device->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &dep_inp);
++
++      /* Step 4: Indirect hole-tile-only FSR 3.0 inpainting composite */
++      VkDescriptorImageInfo d_iw = { s->linear_sampler, s->fg_work.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_p0 = { s->linear_sampler, s->fg_inpaint[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_p1 = { s->linear_sampler, s->fg_inpaint[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_p2 = { s->linear_sampler, s->fg_inpaint[2].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_p3 = { s->linear_sampler, s->fg_inpaint[3].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_dst = { VK_NULL_HANDLE, pInfo->dstColorView, VK_IMAGE_LAYOUT_GENERAL };
++      VkWriteDescriptorSet w_inp[7] = {
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_iw },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_p0 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_p1 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_p2 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_p3 },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_dst },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &db_ind },
++      };
++      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg_inpaint);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg_inpaint, 0, 7, w_inp);
++      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_inpaint, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
++      device->vk.dispatch_table.CmdDispatchIndirect(commandBuffer, s->fg_ind_buf.buffer, 0);
 +
 +      s->frames_gen++;
 +      tu_restore_compute_state(cmd, &saved);
@@ -31218,6 +32453,42 @@ index 00000000..0b4b00ff
 +   cur = (s->ping + 1u) & 1u;
 +   prv = cur ^ 1u;
 +   s->ping = cur;
++
++   /* Snapshot linear depth at half-res for Track B FSR 3.0 disocclusion checks */
++   if (((pInfo->flags & PRISM_FLAG_USE_DEPTH) != 0) && pInfo->depthView != VK_NULL_HANDLE) {
++      uint32_t dhw = (sw + 1u) / 2u;
++      uint32_t dhh = (sh + 1u) / 2u;
++      if (dhw > s->half_w) dhw = s->half_w;
++      if (dhh > s->half_h) dhh = s->half_h;
++      prism_img_barrier(device, commandBuffer, s->depth_hist[cur].image,
++                        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
++                        0, VK_ACCESS_2_SHADER_WRITE_BIT,
++                        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++      VkDescriptorImageInfo d_ds_in  = { s->linear_sampler, pInfo->depthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_ds_out = { VK_NULL_HANDLE, s->depth_hist[cur].view, VK_IMAGE_LAYOUT_GENERAL };
++      VkWriteDescriptorSet w_dep[2] = {
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_ds_in },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_ds_out },
++      };
++      struct prism_luma_args dpc = {
++         .dst_w = dhw, .dst_h = dhh,
++         .inv_dst_w = 1.0f / (float)dhw,
++         .inv_dst_h = 1.0f / (float)dhh,
++      };
++      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_luma_ds);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_luma_ds, 0, 2, w_dep);
++      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_luma_ds, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(dpc), &dpc);
++      device->vk.dispatch_table.CmdDispatch(commandBuffer, (dhw + 7u) / 8u, (dhh + 7u) / 8u, 1);
++      prism_img_barrier(device, commandBuffer, s->depth_hist[cur].image,
++                        VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                        VK_ACCESS_2_SHADER_WRITE_BIT, VK_ACCESS_2_SHADER_READ_BIT,
++                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++      s->fg_depth_valid[cur] = true;
++   } else {
++      s->fg_depth_valid[cur] = false;
++   }
++   if (do_reset)
++      s->fg_depth_valid[prv] = false;
 +
 +   bool use_mv = ((pInfo->flags & PRISM_FLAG_USE_MV) != 0) && pInfo->motionVectorView != VK_NULL_HANDLE;
 +   const char *enh_env = getenv("PRISM_ENH");
@@ -31369,30 +32640,139 @@ index 00000000..0b4b00ff
 +         .inv_luma_h = 1.0f / (float)sh,
 +         .search_r = 8,
 +         .reset = do_reset ? 1u : 0u,
++         .level = 1u,
++         .pad0 = 0u,
 +      };
 +
++      /* Ensure previous-frame luma & temporal flow images are valid before reading */
++      if (do_reset) {
++         prism_img_barrier(device, commandBuffer, s->luma[prv].image,
++                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                           0, VK_ACCESS_2_SHADER_READ_BIT,
++                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++         prism_img_barrier(device, commandBuffer, s->luma_half[prv].image,
++                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                           0, VK_ACCESS_2_SHADER_READ_BIT,
++                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++         prism_img_barrier(device, commandBuffer, s->flow_smooth.image,
++                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                           0, VK_ACCESS_2_SHADER_READ_BIT,
++                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++      }
++
++      /* 1-workgroup FSR 3.0 Gaussian-smoothed luma histogram scene-change detector */
++      prism_img_barrier(device, commandBuffer, s->scd_img.image,
++                        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
++                        0, VK_ACCESS_2_SHADER_WRITE_BIT,
++                        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++      VkDescriptorImageInfo d_slc = { s->linear_sampler, s->luma[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_slp = { s->linear_sampler, s->luma[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo d_sco = { VK_NULL_HANDLE, s->scd_img.view, VK_IMAGE_LAYOUT_GENERAL };
++      VkWriteDescriptorSet w_scd[3] = {
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_slc },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_slp },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_sco },
++      };
++      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_scd);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_scd, 0, 3, w_scd);
++      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_scd, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fpc), &fpc);
++      device->vk.dispatch_table.CmdDispatch(commandBuffer, 1, 1, 1);
++      prism_img_barrier(device, commandBuffer, s->scd_img.image,
++                        VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                        VK_ACCESS_2_SHADER_WRITE_BIT, VK_ACCESS_2_SHADER_READ_BIT,
++                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++      s->scd_valid = true;
++
 +      if (!ran_npu_flow) {
-+         if (do_reset) {
-+            prism_img_barrier(device, commandBuffer, s->luma[prv].image,
-+                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-+                              0, VK_ACCESS_2_SHADER_READ_BIT,
-+                              VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-+         }
++         bool reset_coarse = do_reset || !s->luma_half_valid[prv];
++         uint32_t hw = (sw + 1u) / 2u, hh = (sh + 1u) / 2u;
++         if (hw > s->half_w) hw = s->half_w;
++         if (hh > s->half_h) hh = s->half_h;
++         uint32_t fcw = (hw + 7u) / 8u, fch = (hh + 7u) / 8u;
++         if (fcw > s->flow_cw) fcw = s->flow_cw;
++         if (fch > s->flow_ch) fch = s->flow_ch;
++
++         /* Downsample luma -> luma_half[cur] for 2-level coarse-to-fine flow */
++         prism_img_barrier(device, commandBuffer, s->luma_half[cur].image,
++                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
++                           0, VK_ACCESS_2_SHADER_WRITE_BIT,
++                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++         VkDescriptorImageInfo d_hsrc = { s->linear_sampler, s->luma[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_hdst = { VK_NULL_HANDLE, s->luma_half[cur].view, VK_IMAGE_LAYOUT_GENERAL };
++         VkWriteDescriptorSet w_lds[2] = {
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_hsrc },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_hdst },
++         };
++         struct prism_luma_args hpc = {
++            .dst_w = hw, .dst_h = hh,
++            .inv_dst_w = 1.0f / (float)hw,
++            .inv_dst_h = 1.0f / (float)hh,
++         };
++         device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_luma_ds);
++         device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_luma_ds, 0, 2, w_lds);
++         device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_luma_ds, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(hpc), &hpc);
++         device->vk.dispatch_table.CmdDispatch(commandBuffer, (hw + 7u) / 8u, (hh + 7u) / 8u, 1);
++         prism_img_barrier(device, commandBuffer, s->luma_half[cur].image,
++                           VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                           VK_ACCESS_2_SHADER_WRITE_BIT, VK_ACCESS_2_SHADER_READ_BIT,
++                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++         s->luma_half_valid[cur] = true;
++
++         /* Coarse level=0 flow at half-res (covers +-16..+-20 full-res px) */
++         prism_img_barrier(device, commandBuffer, s->flow_coarse.image,
++                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
++                           0, VK_ACCESS_2_SHADER_WRITE_BIT,
++                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++         struct prism_flow_args cpc = {
++            .flow_w = fcw, .flow_h = fch,
++            .luma_w = hw, .luma_h = hh,
++            .inv_flow_w = 1.0f / (float)fcw,
++            .inv_flow_h = 1.0f / (float)fch,
++            .inv_luma_w = 1.0f / (float)hw,
++            .inv_luma_h = 1.0f / (float)hh,
++            .search_r = 8,
++            .reset = reset_coarse ? 1u : 0u,
++            .level = 0u,
++            .pad0 = 0u,
++         };
++         VkDescriptorImageInfo d_hlc  = { s->linear_sampler, s->luma_half[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_hlp  = { s->linear_sampler, s->luma_half[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_pfsm = { s->linear_sampler, s->flow_smooth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_fco  = { VK_NULL_HANDLE, s->flow_coarse.view, VK_IMAGE_LAYOUT_GENERAL };
++         VkWriteDescriptorSet w_fl0[5] = {
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_hlc },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_hlp },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_pfsm },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_pfsm },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_fco },
++         };
++         device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_flow);
++         device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_flow, 0, 5, w_fl0);
++         device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_flow, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cpc), &cpc);
++         device->vk.dispatch_table.CmdDispatch(commandBuffer, (fcw + 7u) / 8u, (fch + 7u) / 8u, 1);
++         prism_img_barrier(device, commandBuffer, s->flow_coarse.image,
++                           VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                           VK_ACCESS_2_SHADER_WRITE_BIT, VK_ACCESS_2_SHADER_READ_BIT,
++                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
++
++         /* Fine level=1 flow seeded by coarse pyramid + previous smoothed flow */
 +         prism_img_barrier(device, commandBuffer, s->flow_raw.image,
 +                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
 +                           0, VK_ACCESS_2_SHADER_WRITE_BIT,
 +                           VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
 +
-+         VkDescriptorImageInfo d_lc = { s->linear_sampler, s->luma[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+         VkDescriptorImageInfo d_lp = { s->linear_sampler, s->luma[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+         VkDescriptorImageInfo d_fl = { VK_NULL_HANDLE, s->flow_raw.view, VK_IMAGE_LAYOUT_GENERAL };
-+         VkWriteDescriptorSet w_fl[3] = {
++         VkDescriptorImageInfo d_lc   = { s->linear_sampler, s->luma[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_lp   = { s->linear_sampler, s->luma[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_seed = { s->linear_sampler, s->flow_coarse.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_fl   = { VK_NULL_HANDLE, s->flow_raw.view, VK_IMAGE_LAYOUT_GENERAL };
++         VkWriteDescriptorSet w_fl[5] = {
 +            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_lc },
 +            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_lp },
-+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_fl },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_seed },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_pfsm },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_fl },
 +         };
-+         device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_flow);
-+         device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_flow, 0, 3, w_fl);
++         device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_flow, 0, 5, w_fl);
 +         device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_flow, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fpc), &fpc);
 +         device->vk.dispatch_table.CmdDispatch(commandBuffer, (fw + 7u) / 8u, (fh + 7u) / 8u, 1);
 +
