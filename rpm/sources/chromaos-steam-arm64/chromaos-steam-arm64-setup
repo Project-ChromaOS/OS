@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Project ChromaOS Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+Installer/updater for Valve's native ARM64 Linux Steam client (steamrtarm64).
+Downloads directly from Valve's official CDN (override via STEAM_CDN_BASE for
+private LanCache/mirror setups), verifies SHA-256 against the manifest,
+normalizes Windows '\\' archive paths, restores POSIX symlinks/modes, and
+configures Steam Runtime 3c entry points.
+"""
+import concurrent.futures
+import hashlib
+import os
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+import urllib.request
+import zipfile
+
+DEFAULT_BASE = "https://client-update.steamstatic.com/"
+MANIFEST_NAME = "steam_client_publicbeta_linuxarm64"
+STEAM_DIR = pathlib.Path.home() / ".local" / "share" / "Steam"
+PKG_DIR = STEAM_DIR / "package"
+CHUNK = 2 * 1024 * 1024
+WORKERS = int(os.environ.get("STEAM_DL_WORKERS", "16"))
+
+
+def parse_manifest(text: str):
+    entries = []
+    cur = None
+    for line in text.splitlines():
+        s = line.strip()
+        m = re.match(r'^"([^"]+)"$', s)
+        if m and m.group(1) not in ("linuxarm64", "kvsign2", "kvsignatures"):
+            cur = {"name": m.group(1)}
+            continue
+        if s == "}" and cur and "file" in cur and "sha2" in cur:
+            entries.append(cur)
+            cur = None
+            continue
+        if cur is not None:
+            kv = re.match(r'^"([^"]+)"\s+"([^"]+)"$', s)
+            if kv:
+                cur[kv.group(1)] = kv.group(2)
+    return entries
+
+
+def main() -> int:
+    args = set(sys.argv[1:])
+    if "--help" in args or "-h" in args:
+        print("Usage: chromaos-steam-arm64-setup [--force] [--enable-autoupdate] [--check]")
+        return 0
+
+    if "--check" in args:
+        ok = (STEAM_DIR / "steamrtarm64" / "steam").is_file() and (
+            STEAM_DIR / "steamrtarm64" / "pv-runtime" / "steam-runtime-steamrt" / "_v2-entry-point"
+        ).is_file()
+        print("INSTALLED" if ok else "NOT_INSTALLED")
+        return 0 if ok else 1
+
+    base = os.environ.get("STEAM_CDN_BASE", DEFAULT_BASE)
+    if not base.endswith("/"):
+        base += "/"
+    force = "--force" in args
+    enable_update = "--enable-autoupdate" in args
+
+    PKG_DIR.mkdir(parents=True, exist_ok=True)
+    manifest_url = base + MANIFEST_NAME
+    print(f"[chromaos-steam-arm64] Fetching manifest: {manifest_url}", flush=True)
+    req = urllib.request.Request(manifest_url, headers={"User-Agent": "Valve/Steam HTTP Client 1.0"})
+    manifest_txt = urllib.request.urlopen(req, timeout=30).read().decode("utf-8")
+    (PKG_DIR / MANIFEST_NAME).write_text(manifest_txt, encoding="utf-8")
+    (PKG_DIR / "beta").write_text("publicbeta\n", encoding="utf-8")
+
+    entries = parse_manifest(manifest_txt)
+    if not entries:
+        print("[chromaos-steam-arm64] ERROR: empty manifest!", file=sys.stderr)
+        return 1
+
+    todo = []
+    for e in entries:
+        dst = PKG_DIR / e["file"]
+        if not force and dst.exists():
+            h = hashlib.sha256(dst.read_bytes()).hexdigest()
+            if h == e["sha2"]:
+                print(f"  [cached] {e['name']}", flush=True)
+                continue
+            dst.unlink(missing_ok=True)
+        todo.append(e)
+
+    if todo:
+        total_mb = sum(int(e["size"]) for e in todo) / (1024 * 1024)
+        print(f"[chromaos-steam-arm64] Downloading {len(todo)} packages ({total_mb:.1f} MB) with {WORKERS} workers...", flush=True)
+
+        def dl_chunk(job):
+            url, start, end, out_path = job
+            for attempt in range(5):
+                try:
+                    r = urllib.request.Request(
+                        url,
+                        headers={
+                            "Range": f"bytes={start}-{end}",
+                            "User-Agent": "Valve/Steam HTTP Client 1.0",
+                        },
+                    )
+                    with urllib.request.urlopen(r, timeout=60) as resp:
+                        data = resp.read()
+                    if len(data) != (end - start + 1):
+                        raise IOError(f"short read {len(data)} != {end - start + 1}")
+                    with open(out_path, "r+b") as f:
+                        f.seek(start)
+                        f.write(data)
+                    return len(data)
+                except Exception:
+                    if attempt == 4:
+                        raise
+                    time.sleep(1.0 + attempt)
+
+        jobs = []
+        metas = {}
+        for e in todo:
+            size = int(e["size"])
+            dst = PKG_DIR / e["file"]
+            part = dst.with_suffix(dst.suffix + ".rpart")
+            with open(part, "wb") as f:
+                f.truncate(size)
+            url = base + e["file"]
+            for s in range(0, size, CHUNK):
+                jobs.append((url, s, min(s + CHUNK - 1, size - 1), part))
+            metas[e["name"]] = (e, dst, part)
+
+        t0 = time.time()
+        done_b = 0
+        with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            futs = [ex.submit(dl_chunk, j) for j in jobs]
+            for i, f in enumerate(concurrent.futures.as_completed(futs), 1):
+                done_b += f.result()
+                if i % 16 == 0 or i == len(jobs):
+                    dt = max(time.time() - t0, 1e-3)
+                    print(f"  [{i}/{len(jobs)}] {done_b/(1024*1024):.1f} MB ({done_b/dt/1024:.0f} KB/s)", flush=True)
+
+        for name, (e, dst, part) in metas.items():
+            h = hashlib.sha256(part.read_bytes()).hexdigest()
+            if h != e["sha2"]:
+                part.unlink(missing_ok=True)
+                raise RuntimeError(f"SHA256 mismatch for {name}: {h} != {e['sha2']}")
+            part.replace(dst)
+            print(f"  [verified] {name}", flush=True)
+
+    print(f"[chromaos-steam-arm64] Extracting into {STEAM_DIR} (normalizing paths)...", flush=True)
+    for e in entries:
+        zp = PKG_DIR / e["file"]
+        with zipfile.ZipFile(zp, "r") as zf:
+            for info in zf.infolist():
+                rel = info.filename.replace("\\", "/").lstrip("/")
+                if not rel or ".." in rel.split("/"):
+                    continue
+                target = STEAM_DIR / rel
+                if rel.endswith("/"):
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode):
+                    link_dst = zf.read(info).decode("utf-8")
+                    if target.exists() or target.is_symlink():
+                        target.unlink()
+                    os.symlink(link_dst, target)
+                else:
+                    if target.is_symlink():
+                        target.unlink()
+                    with zf.open(info, "r") as src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    if mode & 0o777:
+                        os.chmod(target, mode & 0o755 if (mode & 0o111) else (mode & 0o644))
+
+    # Fix execute bits on all native ELF executables & helper scripts
+    for sub in ("steamrtarm64", "linuxarm64"):
+        d = STEAM_DIR / sub
+        if not d.exists():
+            continue
+        for p in d.iterdir():
+            if p.is_file() and not p.is_symlink():
+                if p.suffix == ".sh":
+                    os.chmod(p, 0o755)
+                else:
+                    try:
+                        with open(p, "rb") as f:
+                            hdr = f.read(4)
+                        if hdr == b"\x7fELF" and not p.name.endswith(".so") and ".so." not in p.name:
+                            os.chmod(p, 0o755)
+                    except OSError:
+                        pass
+    pv_ep = STEAM_DIR / "steamrtarm64" / "pv-runtime" / "steam-runtime-steamrt" / "_v2-entry-point"
+    if pv_ep.exists():
+        os.chmod(pv_ep, 0o755)
+    pv_sh = STEAM_DIR / "steamrtarm64" / "pv-runtime" / "steam-runtime-steamrt.sh"
+    if pv_sh.exists():
+        os.chmod(pv_sh, 0o755)
+
+    # Create ~/.steam symlinks
+    steam_cfg_dir = pathlib.Path.home() / ".steam"
+    steam_cfg_dir.mkdir(parents=True, exist_ok=True)
+    for name, dst in (
+        ("root", STEAM_DIR),
+        ("steam", STEAM_DIR),
+        ("bin64", STEAM_DIR / "steamrtarm64"),
+        ("sdk64", STEAM_DIR / "linuxarm64"),
+    ):
+        lp = steam_cfg_dir / name
+        if lp.exists() or lp.is_symlink():
+            lp.unlink()
+        os.symlink(dst, lp)
+
+    cfg = STEAM_DIR / "steam.cfg"
+    if enable_update:
+        cfg.unlink(missing_ok=True)
+    else:
+        cfg.write_text("BootStrapperInhibitAll=enable\nBootStrapperForceSelfUpdate=disable\n", encoding="utf-8")
+
+    # Clean pending manifest so client doesn't loop re-downloading the exact same build
+    (PKG_DIR / MANIFEST_NAME).unlink(missing_ok=True)
+    print("[chromaos-steam-arm64] Done! Run: chromaos-steam-arm64", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

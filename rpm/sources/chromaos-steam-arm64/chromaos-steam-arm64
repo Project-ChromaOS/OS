@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Project ChromaOS Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+STEAMROOT="$HOME/.local/share/Steam"
+ENTRY="$STEAMROOT/steamrtarm64/pv-runtime/steam-runtime-steamrt/_v2-entry-point"
+BIN="$STEAMROOT/steamrtarm64/steam"
+
+if [ ! -x "$BIN" ] || [ ! -x "$ENTRY" ]; then
+    echo "[chromaos-steam-arm64] First run: fetching Valve native ARM64 Steam client..." >&2
+    if command -v konsole >/dev/null 2>&1 && [ ! -t 1 ]; then
+        konsole -e /usr/bin/chromaos-steam-arm64-setup || exit 1
+    else
+        /usr/bin/chromaos-steam-arm64-setup || exit 1
+    fi
+fi
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+export DISPLAY="${DISPLAY:-:0}"
+if [ -z "${XAUTHORITY:-}" ]; then
+    xa="$(ls -t "$XDG_RUNTIME_DIR"/xauth_* 2>/dev/null | head -n 1 || true)"
+    [ -n "$xa" ] && export XAUTHORITY="$xa"
+fi
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+export LD_LIBRARY_PATH="$STEAMROOT/steamrtarm64:$STEAMROOT/steamrtarm64/libs:$STEAMROOT/steamrtarm64/video${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+mkdir -p "$HOME/.steam"
+ln -fsn "$STEAMROOT" "$HOME/.steam/root"
+ln -fsn "$STEAMROOT" "$HOME/.steam/steam"
+ln -fsn "$STEAMROOT/steamrtarm64" "$HOME/.steam/bin64"
+ln -fsn "$STEAMROOT/linuxarm64" "$HOME/.steam/sdk64"
+
+cd "$STEAMROOT"
+exec "$ENTRY" -- "$BIN" -noverifyfiles "$@"

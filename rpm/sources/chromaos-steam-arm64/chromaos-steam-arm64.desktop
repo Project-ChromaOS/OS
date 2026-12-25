@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Steam (ARM64)
+Comment=Valve native ARM64 Linux Steam client launcher (ChromaOS)
+Exec=/usr/bin/chromaos-steam-arm64 %U
+Icon=steam
+Terminal=false
+Type=Application
+Categories=Network;FileTransfer;Game;
+MimeType=x-scheme-handler/steam;x-scheme-handler/steamlink;
