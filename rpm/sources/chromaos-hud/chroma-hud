@@ -1,0 +1,82 @@
+#!/bin/bash
+set -u
+
+APP=/usr/share/chromaos-hud/chroma_hud.py
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ ! -d "$RUNTIME" ]; then
+    RUNTIME=/tmp
+fi
+PIDFILE="$RUNTIME/chroma-hud.pid"
+LOGFILE="$RUNTIME/chroma-hud.log"
+
+stop_hud() {
+    if [ -f "$PIDFILE" ]; then
+        pid=$(cat "$PIDFILE" 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+        fi
+        rm -f "$PIDFILE"
+    fi
+    for p in /proc/[0-9]*/cmdline; do
+        if tr '\0' ' ' < "$p" 2>/dev/null | grep -q 'chromaos-hud/chroma_hud\.py'; then
+            pid="${p#/proc/}"
+            pid="${pid%/cmdline}"
+            if [ "$pid" != "$$" ]; then
+                kill "$pid" 2>/dev/null || true
+            fi
+        fi
+    done
+}
+
+status_hud() {
+    if [ -f "$PIDFILE" ]; then
+        pid=$(cat "$PIDFILE" 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            echo "chroma-hud running (pid=$pid)"
+            return 0
+        fi
+    fi
+    echo "chroma-hud stopped"
+    return 1
+}
+
+case "${1:-}" in
+    stop)
+        stop_hud
+        echo "chroma-hud stopped"
+        exit 0
+        ;;
+    status)
+        status_hud
+        exit $?
+        ;;
+    --fg)
+        shift
+        fg=1
+        ;;
+    *)
+        fg=0
+        ;;
+esac
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$RUNTIME}"
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    for cand in wayland-1 wayland-0; do
+        if [ -S "$XDG_RUNTIME_DIR/$cand" ]; then
+            export WAYLAND_DISPLAY="$cand"
+            break
+        fi
+    done
+fi
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+
+if [ "$fg" -eq 1 ]; then
+    exec python3 "$APP" "$@"
+fi
+
+stop_hud
+nohup setsid python3 "$APP" "$@" </dev/null >"$LOGFILE" 2>&1 &
+pid=$!
+echo "$pid" >"$PIDFILE"
+echo "chroma-hud started (pid=$pid log=$LOGFILE)"

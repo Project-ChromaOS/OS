@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Chroma HUD
+Comment=Real-time FPS, PRISM FG, and thermal overlay for ChromaOS
+Exec=/usr/bin/chroma-hud
+Icon=utilities-system-monitor
+Terminal=false
+Type=Application
+Categories=System;Monitor;Utility;
