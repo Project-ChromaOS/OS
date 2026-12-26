@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        27.chromaos%{?dist}
+Release:        28.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,19 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-28.chromaos
+- Add early low-IOVA fsr_shadow_bo (< 0x108000000) and CP_MEMCPY relocation in
+  tu_renderpass_begin for all FSR attachments to eliminate Adreno 830 UCHE PLVL=1
+  read translation faults (0x12cxxxxxx and >= 0x140000000)
+- Fix BVH copy.comp bvh_ptr/self_ptr relocation on TU_COPY_MODE_COPY, header.comp
+  serialization_size, and tu_query_pool.cc CP_MEM_TO_MEM cache flush before ME read
+- Default compress_leaves to off (TU_COMPRESS_LEAVES=1 opt-in) and remove in-place
+  replace_self parent-child race in compress_leaves.comp (avoids rb 2 hangchecks)
+- Fix DXR 1.2 monolithic RT compilation OOM/crashes (tu_rt_compile_mtx,
+  malloc_trim, descriptor-heap layout, stage NIR release, local-first library
+  indexing, load_global_constant*, nir_deref guards, O(B) ir3_legalize opt_jump)
+- Fix tu_prism AcquireNextImage/QueuePresent VK_SUBOPTIMAL_KHR handling and
+  cleanup wait on auto_fg_fence for proxy swapchains
 * Fri Dec 25 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-27.chromaos
 - Wire CHROMAPRISM_FG (2x/3x/4x) into tu_prism_QueuePresentKHR for both
   cross-resolution swapchain proxy and same-resolution modes
