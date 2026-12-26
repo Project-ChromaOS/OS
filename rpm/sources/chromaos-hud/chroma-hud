@@ -26,6 +26,7 @@ stop_hud() {
             fi
         fi
     done
+    rm -f /dev/shm/chroma_hud.active
 }
 
 status_hud() {

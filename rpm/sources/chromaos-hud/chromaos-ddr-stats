@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fixed read-only helper for Chroma HUD LPDDR5X frequency stats (no arguments accepted).
+exec /usr/bin/cat /sys/kernel/debug/qcom_stats/ddr_stats

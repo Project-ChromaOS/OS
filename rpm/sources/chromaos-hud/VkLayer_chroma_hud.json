@@ -1,0 +1,17 @@
+{
+  "file_format_version": "1.0.0",
+  "layer": {
+    "name": "VK_LAYER_CHROMA_hud",
+    "type": "GLOBAL",
+    "library_path": "/usr/lib64/chromaos-hud/libVkLayer_chroma_hud.so",
+    "api_version": "1.4.0",
+    "implementation_version": "1",
+    "description": "Chroma HUD frame timestamp collector (zero overhead when HUD is off)",
+    "functions": {
+      "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion"
+    },
+    "disable_environment": {
+      "DISABLE_CHROMA_HUD": "1"
+    }
+  }
+}
