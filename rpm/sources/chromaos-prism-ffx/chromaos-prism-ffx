@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DLL_NAME="amd_fidelityfx_framegeneration_dx12.dll"
+SRC_DLL="/usr/share/chromaos/prism-ffx/${DLL_NAME}"
+
+usage() {
+    cat <<EOF
+Usage: chromaos-prism-ffx <install|restore|status> <game_bin_dir>
+
+Example:
+  chromaos-prism-ffx install "$HOME/.local/share/Steam/steamapps/common/Cyberpunk 2077/bin/x64"
+  chromaos-prism-ffx restore "$HOME/.local/share/Steam/steamapps/common/Cyberpunk 2077/bin/x64"
+  chromaos-prism-ffx status  "$HOME/.local/share/Steam/steamapps/common/Cyberpunk 2077/bin/x64"
+EOF
+}
+
+if [ $# -ne 2 ]; then
+    usage
+    exit 2
+fi
+
+cmd="$1"
+dir="$2"
+dst="${dir%/}/${DLL_NAME}"
+bak="${dst}.orig"
+
+if [ ! -d "$dir" ]; then
+    echo "ERROR: directory not found: $dir" >&2
+    exit 1
+fi
+
+case "$cmd" in
+    install)
+        if [ ! -f "$SRC_DLL" ]; then
+            echo "ERROR: shim DLL not found: $SRC_DLL" >&2
+            exit 1
+        fi
+        if [ -f "$dst" ] && [ ! -f "$bak" ]; then
+            cp -a "$dst" "$bak"
+            echo "Backed up original -> $bak"
+        fi
+        cp -f "$SRC_DLL" "$dst"
+        chmod 0755 "$dst"
+        echo "Installed ChromaOS PRISM Track B shim -> $dst"
+        ;;
+    restore)
+        if [ ! -f "$bak" ]; then
+            echo "ERROR: backup not found: $bak" >&2
+            exit 1
+        fi
+        cp -af "$bak" "$dst"
+        rm -f "$bak"
+        echo "Restored original -> $dst"
+        ;;
+    status)
+        if [ -f "$bak" ]; then
+            echo "INSTALLED (backup exists: $bak)"
+            ls -lh "$dst" "$bak"
+        elif [ -f "$dst" ]; then
+            echo "ORIGINAL (no .orig backup)"
+            ls -lh "$dst"
+        else
+            echo "NOT_FOUND ($dst absent)"
+        fi
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac
