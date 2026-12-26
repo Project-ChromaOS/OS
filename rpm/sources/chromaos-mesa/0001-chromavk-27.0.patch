@@ -7207,10 +7207,10 @@ index 0000000..7a2fc69
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_defines.h b/src/freedreno/vulkan/prism/prism_defines.h
 new file mode 100644
-index 0000000..499c259
+index 0000000..4825e8b
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_defines.h
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,108 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -7230,6 +7230,7 @@ index 0000000..499c259
 +#define PRISM_FLAG_NN_SR          (1u << 9)
 +#define PRISM_FLAG_NN_ENH         (1u << 10)
 +#define PRISM_FLAG_NN_GI_SINGLE   (1u << 11)
++#define PRISM_FLAG_DEPTH_INVERTED (1u << 12)
 +
 +#ifdef __cplusplus
 +#include <stdint.h>
@@ -7320,10 +7321,10 @@ index 0000000..499c259
 +#endif /* TU_PRISM_DEFINES_H */
 diff --git a/src/freedreno/vulkan/prism/prism_fg_dilate.comp b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
 new file mode 100644
-index 0000000..7334eff
+index 0000000..b20ed90
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,165 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -7463,11 +7464,19 @@ index 0000000..7334eff
 +
 +    vec2 bestMv = cMv;
 +    if (hasDep) {
-+        float minD = (cDep > 0.0) ? cDep : 1e9;
-+        if (depL > 0.0 && depL < minD) { minD = depL; bestMv = mvL; }
-+        if (depR > 0.0 && depR < minD) { minD = depR; bestMv = mvR; }
-+        if (depU > 0.0 && depU < minD) { minD = depU; bestMv = mvU; }
-+        if (depD > 0.0 && depD < minD) { minD = depD; bestMv = mvD; }
++        if ((pc.flags & PRISM_FLAG_DEPTH_INVERTED) != 0u) {
++            float maxD = cDep;
++            if (depL > maxD) { maxD = depL; bestMv = mvL; }
++            if (depR > maxD) { maxD = depR; bestMv = mvR; }
++            if (depU > maxD) { maxD = depU; bestMv = mvU; }
++            if (depD > maxD) { maxD = depD; bestMv = mvD; }
++        } else {
++            float minD = (cDep > 0.0) ? cDep : 1e9;
++            if (depL > 0.0 && depL < minD) { minD = depL; bestMv = mvL; }
++            if (depR > 0.0 && depR < minD) { minD = depR; bestMv = mvR; }
++            if (depU > 0.0 && depU < minD) { minD = depU; bestMv = mvU; }
++            if (depD > 0.0 && depD < minD) { minD = depD; bestMv = mvD; }
++        }
 +    } else if (cStatic > 0.65 && cConf > 0.75) {
 +        /* FSR 3.1 UI preservation: keep confident static center pinned at 0 */
 +        bestMv = vec2(0.0);
@@ -7649,10 +7658,10 @@ index 0000000..1fbc041
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_warp.comp b/src/freedreno/vulkan/prism/prism_fg_warp.comp
 new file mode 100644
-index 0000000..4293a0e
+index 0000000..ebfd612
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_warp.comp
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,272 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -7861,8 +7870,13 @@ index 0000000..4293a0e
 +                            float relD = abs(dC - dP) / max(max(dC, dP), 1e-3);
 +                            depthOk = float16_t(clamp(1.0 - max(relD - 0.06, 0.0) * 5.0, 0.0, 1.0));
 +                            if (relD > 0.14) {
-+                                prevCloser = (dP < dC);
-+                                currCloser = (dC < dP);
++                                if ((pc.flags & PRISM_FLAG_DEPTH_INVERTED) != 0u) {
++                                    prevCloser = (dP > dC);
++                                    currCloser = (dC > dP);
++                                } else {
++                                    prevCloser = (dP < dC);
++                                    currCloser = (dC < dP);
++                                }
 +                            }
 +                        }
 +                    }
@@ -9504,7 +9518,7 @@ index 1ff45db..2f646c5 100644
  #ifdef HAVE_PERFETTO
           tu_perfetto_log_bind_buffer(dev, buffer);
 diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
-index 129ef9b..83275bf 100644
+index 129ef9b..46cc284 100644
 --- a/src/freedreno/vulkan/tu_clear_blit.cc
 +++ b/src/freedreno/vulkan/tu_clear_blit.cc
 @@ -2214,8 +2214,8 @@ buffer_row_coords(const struct blit_ops *ops, struct tu_cmd_buffer *cmd, struct
@@ -9821,7 +9835,30 @@ index 129ef9b..83275bf 100644
  
     /* note: could use "R8_UNORM" when no UBWC */
     unsigned blit_param = 0;
-@@ -3971,15 +4055,53 @@ TU_GENX(tu_CmdCopyBuffer2);
+@@ -3657,6 +3741,22 @@ tu_CmdCopyImage2(VkCommandBuffer commandBuffer,
+    VK_FROM_HANDLE(tu_image, src_image, pCopyImageInfo->srcImage);
+    VK_FROM_HANDLE(tu_image, dst_image, pCopyImageInfo->dstImage);
+ 
++   /* ChromaOS PRISM Track B zero-copy sentinel tag from FFX DX12 shim */
++   if (unlikely(dst_image->vk.extent.width == 2041u &&
++                dst_image->vk.extent.height == 1u &&
++                dst_image->vk.extent.depth == 1u &&
++                dst_image->vk.mip_levels == 1u &&
++                dst_image->vk.array_layers == 1u &&
++                pCopyImageInfo->regionCount == 1u &&
++                pCopyImageInfo->pRegions[0].extent.width == 1u &&
++                pCopyImageInfo->pRegions[0].extent.height == 1u &&
++                pCopyImageInfo->pRegions[0].dstOffset.x >= 0x500 &&
++                pCopyImageInfo->pRegions[0].dstOffset.x < 0x540)) {
++      tu_prism_trackb_tag(cmd, src_image,
++                          (uint32_t)pCopyImageInfo->pRegions[0].dstOffset.x);
++      return;
++   }
++
+    trace_start_copy_image(&cmd->trace, &cmd->cs, cmd, src_image->vk.format,
+                           dst_image->vk.format);
+ 
+@@ -3971,15 +4071,53 @@ TU_GENX(tu_CmdCopyBuffer2);
  
  template <chip CHIP>
  VKAPI_ATTR void VKAPI_CALL
@@ -9881,7 +9918,7 @@ index 129ef9b..83275bf 100644
     struct tu_cs_memory tmp;
     VkResult result = tu_cs_alloc(&cmd->sub_cs, DIV_ROUND_UP(dataSize, 64), 64 / 4, &tmp);
     if (result != VK_SUCCESS) {
-@@ -3990,7 +4112,7 @@ tu_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
+@@ -3990,7 +4128,7 @@ tu_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
     trace_start_update_buffer(&cmd->trace, &cmd->cs, cmd);
  
     /* As in tu_CmdCopyBuffer2(), the largest viable block size is used. */
@@ -9890,7 +9927,7 @@ index 129ef9b..83275bf 100644
     uint32_t block_size = 1;
     if (!(alignment_target & 15))
        block_size = 16;
-@@ -3999,15 +4121,43 @@ tu_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
+@@ -3999,15 +4137,43 @@ tu_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
  
     bool unaligned_store = false;
     memcpy(tmp.map, pData, dataSize);
@@ -9936,7 +9973,7 @@ index 129ef9b..83275bf 100644
  template <chip CHIP>
  static void
  tu_cmd_fill_buffer(VkCommandBuffer commandBuffer,
-@@ -4083,6 +4233,18 @@ tu_CmdFillBuffer(VkCommandBuffer commandBuffer,
+@@ -4083,6 +4249,18 @@ tu_CmdFillBuffer(VkCommandBuffer commandBuffer,
  }
  TU_GENX(tu_CmdFillBuffer);
  
@@ -9955,7 +9992,7 @@ index 129ef9b..83275bf 100644
  /* a702's texture pipe silently returns one sample instead of averaging. */
  static bool
  r2d_can_resolve(const struct tu_device *dev, VkFormat format)
-@@ -4098,51 +4260,74 @@ r2d_can_resolve(const struct tu_device *dev, VkFormat format)
+@@ -4098,51 +4276,74 @@ r2d_can_resolve(const struct tu_device *dev, VkFormat format)
  }
  
  template <chip CHIP>
@@ -10056,7 +10093,7 @@ index 129ef9b..83275bf 100644
           ops->run(cmd, cs);
        }
     }
-@@ -4152,6 +4337,111 @@ tu_CmdResolveImage2(VkCommandBuffer commandBuffer,
+@@ -4152,6 +4353,111 @@ tu_CmdResolveImage2(VkCommandBuffer commandBuffer,
     /* The 3D path leaves its own pipeline bound. */
     if (ops == &r3d_ops<CHIP>)
        tu_disable_draw_states(cmd, cs);
@@ -10168,7 +10205,7 @@ index 129ef9b..83275bf 100644
  
     if (dst_image->lrz_layout.lrz_total_size) {
        tu_disable_lrz<CHIP>(cmd, &cmd->cs, dst_image);
-@@ -4174,7 +4464,9 @@ resolve_sysmem(struct tu_cmd_buffer *cmd,
+@@ -4174,7 +4480,9 @@ resolve_sysmem(struct tu_cmd_buffer *cmd,
                 bool per_layer_rect,
                 const VkRect2D *rect,
                 bool src_separate_ds,
@@ -10179,7 +10216,7 @@ index 129ef9b..83275bf 100644
  {
     const struct blit_ops *ops = &r2d_ops<CHIP>;
  
-@@ -4195,8 +4487,20 @@ resolve_sysmem(struct tu_cmd_buffer *cmd,
+@@ -4195,8 +4503,20 @@ resolve_sysmem(struct tu_cmd_buffer *cmd,
     const struct fdl6_view *src_fdl_view = tu_image_view_fdl_view(src, src_separate_stencil);
     const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst, dst_separate_stencil);
  
@@ -10201,7 +10238,7 @@ index 129ef9b..83275bf 100644
                static_cast<VkSampleCountFlagBits>(src->image->layout[0].nr_samples),
                static_cast<VkSampleCountFlagBits>(dst->image->layout[0].nr_samples));
  
-@@ -4236,7 +4540,9 @@ tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
+@@ -4236,7 +4556,9 @@ tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
                    uint32_t layer_mask,
                    uint32_t layers,
                    bool per_layer_rect,
@@ -10212,7 +10249,7 @@ index 129ef9b..83275bf 100644
  {
     assert(src->vk.format == dst->vk.format ||
            (vk_format_is_depth_or_stencil(src->image->vk.format) &&
-@@ -4246,16 +4552,27 @@ tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
+@@ -4246,16 +4568,27 @@ tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
     bool dst_separate_ds = dst->image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT;
  
     if (dst_separate_ds) {
@@ -10247,7 +10284,7 @@ index 129ef9b..83275bf 100644
     }
  }
  TU_GENX(tu_resolve_sysmem);
-@@ -5266,12 +5583,21 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
+@@ -5266,12 +5599,21 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
     tu_cs_emit_wfi(cs);
     tu_cond_exec_end(cs);
  
@@ -10270,7 +10307,7 @@ index 129ef9b..83275bf 100644
           uint32_t c = pAttachments[i].colorAttachment;
           a = subpass->color_attachments[c].attachment;
        } else {
-@@ -5280,6 +5606,11 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
+@@ -5280,6 +5622,11 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
        if (a != VK_ATTACHMENT_UNUSED) {
           const struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[a];
           const struct tu_image_view *iview = cmd->state.attachments[a];
@@ -10282,7 +10319,7 @@ index 129ef9b..83275bf 100644
           trace_start_generic_clear(&cmd->rp_trace, cs, cmd, att->format,
                                     iview->view.ubwc_enabled, att->samples);
           for (unsigned j = 0; j < rectCount; j++) {
-@@ -5287,6 +5618,11 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
+@@ -5287,6 +5634,11 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
                 cmd, cs, &resolve_group, att, &pAttachments[i], a, &pRects[j]);
           }
           trace_end_generic_clear(&cmd->rp_trace, cs);
@@ -10294,7 +10331,7 @@ index 129ef9b..83275bf 100644
        }
     }
  
-@@ -5719,14 +6055,18 @@ tu_emit_blit(struct tu_cmd_buffer *cmd,
+@@ -5719,14 +6071,18 @@ tu_emit_blit(struct tu_cmd_buffer *cmd,
  }
  
  static bool
@@ -10316,7 +10353,7 @@ index 129ef9b..83275bf 100644
     if (vk_format_is_snorm(format))
        return false;
  
-@@ -5991,12 +6331,20 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
+@@ -5991,12 +6347,20 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
                enum pipe_format dst_format,
                uint32_t layer,
                uint32_t gmem_offset,
@@ -10339,7 +10376,7 @@ index 129ef9b..83275bf 100644
                            dst_fdl_view->ubwc_enabled,
                            true);
     r2d_dst<CHIP>(cs, dst_fdl_view, layer, src_format);
-@@ -6085,10 +6433,21 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
+@@ -6085,10 +6449,21 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
                const VkRect2D *render_area,
                uint32_t layer,
                uint32_t gmem_offset,
@@ -10362,7 +10399,7 @@ index 129ef9b..83275bf 100644
  
     /* sync GMEM writes with CACHE. */
     tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
-@@ -6108,7 +6467,7 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
+@@ -6108,7 +6483,7 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
        cs->reg_to_scratch(tu_scratch(store_3d_blit.RB_BUFFER_CNTL), RB_BUFFER_CNTL(CHIP), 1);
     }
  
@@ -10371,7 +10408,7 @@ index 129ef9b..83275bf 100644
                     0, false, dst_fdl_view->ubwc_enabled, dst_samples, dst_samples);
  
     r3d_coords(cmd, cs, render_area->offset, render_area->offset, render_area->extent);
-@@ -6222,7 +6581,7 @@ tu_choose_gmem_layout(struct tu_cmd_buffer *cmd)
+@@ -6222,7 +6597,7 @@ tu_choose_gmem_layout(struct tu_cmd_buffer *cmd)
            * blit events for the S8_UINT format.
            */
           cmd->state.gmem_layout = TU_GMEM_LAYOUT_AVOID_CCU;
@@ -10380,7 +10417,7 @@ index 129ef9b..83275bf 100644
           cmd->state.gmem_layout = TU_GMEM_LAYOUT_AVOID_CCU;
     }
  
-@@ -6241,9 +6600,30 @@ tu_choose_gmem_layout(struct tu_cmd_buffer *cmd)
+@@ -6241,9 +6616,30 @@ tu_choose_gmem_layout(struct tu_cmd_buffer *cmd)
                 subpass->color_attachments[j].attachment;
           if (tu_attachment_store_mismatched_mutability(cmd, a, gmem_a))
              cmd->state.gmem_layout = TU_GMEM_LAYOUT_AVOID_CCU;
@@ -10411,7 +10448,7 @@ index 129ef9b..83275bf 100644
     cmd->state.gmem_layout_divisor = cmd->device->autotune->get_tile_size_divisor(cmd);
  
     cmd->state.tiling = tu_framebuffer_get_tiling_config(cmd->state.framebuffer, cmd->device, cmd->state.pass,
-@@ -6366,7 +6746,9 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
+@@ -6366,7 +6762,9 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                           uint32_t layers,
                           uint32_t layer_mask,
                           bool per_layer_render_area,
@@ -10422,7 +10459,7 @@ index 129ef9b..83275bf 100644
  {
     struct tu_render_pass_attachment *dst = &cmd->state.pass->attachments[a];
     const struct tu_image_view *dst_iview = cmd->state.attachments[a];
-@@ -6399,12 +6781,37 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
+@@ -6399,12 +6797,37 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
        src->format == VK_FORMAT_D24_UNORM_S8_UINT &&
        dst->format == VK_FORMAT_S8_UINT;
  
@@ -10462,7 +10499,7 @@ index 129ef9b..83275bf 100644
                          (!cmd->state.pass->has_fdm || CHIP >= A7XX);
  
     bool fast_path_conditional = use_fast_path && cmd->state.pass->has_fdm;
-@@ -6469,6 +6876,11 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
+@@ -6469,6 +6892,11 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
     if (dst_format == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT)
        dst_format = PIPE_FORMAT_Z32_FLOAT;
  
@@ -10474,7 +10511,7 @@ index 129ef9b..83275bf 100644
     if (dst->samples > 1) {
        /* If we hit this path, we have to disable draw states after every tile
         * instead of once at the end of the renderpass, so that they aren't
-@@ -6486,12 +6898,13 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
+@@ -6486,12 +6914,13 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
              &cmd->state.render_areas[0];
           if (store_common) {
              store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, false, src_format,
@@ -10490,7 +10527,7 @@ index 129ef9b..83275bf 100644
           }
        }
     } else {
-@@ -6552,11 +6965,12 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
+@@ -6552,11 +6981,12 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
           }
           if (store_common) {
              store_cp_blit<CHIP>(cmd, cs, src_iview, dst_iview, src->samples, false, src_format,
@@ -20380,7 +20417,7 @@ index 4417f8b..e23feb6 100644
                         physical_device->info->props.has_z24uint_s8uint);
  
 diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
-index ac092eb..30f58a8 100644
+index ac092eb..72dccfa 100644
 --- a/src/freedreno/vulkan/tu_image.cc
 +++ b/src/freedreno/vulkan/tu_image.cc
 @@ -260,6 +260,10 @@ tu_image_view_init(struct tu_device *device,
@@ -20487,7 +20524,17 @@ index ac092eb..30f58a8 100644
        result = tu_sparse_vma_init(device, &image->vk.base, &image->vma,
                                    &image->iova, flags, image->total_size, 0,
                                    client_address);
-@@ -1250,7 +1274,8 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
+@@ -1115,6 +1139,9 @@ tu_DestroyImage(VkDevice _device,
+    if (!image)
+       return;
+ 
++   if (unlikely(device->prism.trackb_active))
++      tu_prism_on_destroy_image(device, image);
++
+    TU_RMV(image_destroy, device, image);
+ 
+ #ifdef HAVE_PERFETTO
+@@ -1250,7 +1277,8 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
           VkMemoryDedicatedRequirements *req =
              static_cast<VkMemoryDedicatedRequirements *>(ext);
           req->requiresDedicatedAllocation =
@@ -20497,7 +20544,7 @@ index ac092eb..30f58a8 100644
           req->prefersDedicatedAllocation = req->requiresDedicatedAllocation;
           break;
        }
-@@ -1262,19 +1287,23 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
+@@ -1262,19 +1290,23 @@ tu_get_image_memory_requirements(struct tu_device *dev, struct tu_image *image,
  
  
  static VkSparseImageFormatProperties
@@ -20525,7 +20572,7 @@ index ac092eb..30f58a8 100644
        },
        .flags = 0,
     };
-@@ -1295,8 +1324,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+@@ -1295,8 +1327,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
      * props.  The easiest way to do this is to just call
      * tu_GetPhysicalDeviceImageFormatProperties2()
      */
@@ -20539,7 +20586,7 @@ index ac092eb..30f58a8 100644
        .format = pFormatInfo->format,
        .type = pFormatInfo->type,
        .tiling = pFormatInfo->tiling,
-@@ -1324,8 +1358,9 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+@@ -1324,8 +1361,9 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
        return;
     }
  
@@ -20551,7 +20598,7 @@ index ac092eb..30f58a8 100644
  
     VK_OUTARRAY_MAKE_TYPED(VkSparseImageFormatProperties2, out,
                            pProperties, pPropertyCount);
-@@ -1341,13 +1376,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+@@ -1341,13 +1379,13 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
              tu6_plane_format(pFormatInfo->format, tu6_plane_index(pFormatInfo->format, aspect));
           vk_outarray_append_typed(VkSparseImageFormatProperties2, &out, props) {
              props->properties =
@@ -20567,7 +20614,7 @@ index ac092eb..30f58a8 100644
                                                              pFormatInfo->samples);
        }
     }
-@@ -1355,10 +1390,11 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
+@@ -1355,10 +1393,11 @@ tu_GetPhysicalDeviceSparseImageFormatProperties2(
  
  static VkSparseImageMemoryRequirements
  tu_fill_sparse_image_memory_reqs(const struct fdl_layout *layout,
@@ -20580,7 +20627,7 @@ index ac092eb..30f58a8 100644
                                       layout->format,
                                       layout->nr_samples);
  
-@@ -1367,7 +1403,7 @@ tu_fill_sparse_image_memory_reqs(const struct fdl_layout *layout,
+@@ -1367,7 +1406,7 @@ tu_fill_sparse_image_memory_reqs(const struct fdl_layout *layout,
        .imageMipTailFirstLod = layout->mip_tail_first_lod,
        .imageMipTailSize = fdl_sparse_miptail_size(layout),
        .imageMipTailOffset = fdl_sparse_miptail_offset(layout),
@@ -20589,7 +20636,7 @@ index ac092eb..30f58a8 100644
     };
  
     return sparse_memory_reqs;
-@@ -1399,13 +1435,14 @@ tu_get_image_sparse_memory_requirements(
+@@ -1399,13 +1438,14 @@ tu_get_image_sparse_memory_requirements(
              &image->layout[tu6_plane_index(image->vk.format, aspect)];
           vk_outarray_append_typed(VkSparseImageMemoryRequirements2, &out, reqs) {
              reqs->memoryRequirements =
@@ -20605,7 +20652,7 @@ index ac092eb..30f58a8 100644
                                               image->vk.aspects);
        };
     }
-@@ -1649,6 +1686,24 @@ tu_GetImageOpaqueCaptureDescriptorDataEXT(VkDevice device,
+@@ -1649,6 +1689,24 @@ tu_GetImageOpaqueCaptureDescriptorDataEXT(VkDevice device,
     return VK_SUCCESS;
  }
  
@@ -20630,7 +20677,7 @@ index ac092eb..30f58a8 100644
  /* The native macrotile size is 4K, and the page size is also 4K, so the
   * most natural thing would be to expose 4K tiles. But that isn't compatible
   * with D3D requirements, so we have to emulate 64K "sparse tiles" on the
-@@ -1711,11 +1766,16 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
+@@ -1711,11 +1769,16 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
                                       bind->subresource.aspectMask)];
     struct tu_bo *bo = mem ? mem->bo : NULL;
     uint64_t bo_offset = mem ? bind->memoryOffset : 0;
@@ -20651,7 +20698,7 @@ index ac092eb..30f58a8 100644
     fdl6_get_ubwc_macrotile_size(layout,
                                  &macrotile_width, &macrotile_height);
     assert(sparse_width % macrotile_width == 0);
-@@ -1729,11 +1789,17 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
+@@ -1729,11 +1792,17 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
     uint32_t y_start = bind->offset.y / blockheight;
     uint32_t y_end = DIV_ROUND_UP(bind->offset.y + bind->extent.height,
                                   blockheight);
@@ -20672,7 +20719,7 @@ index ac092eb..30f58a8 100644
     uint32_t bank_mask = fdl6_get_bank_mask(layout,
                                             bind->subresource.mipLevel,
                                             &device->physical_device->ubwc_config);
-@@ -1748,40 +1814,47 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
+@@ -1748,40 +1817,47 @@ tu_bind_sparse_image(struct tu_device *device, void *submit,
     uint64_t prev_bo_offset = 0;
     uint64_t bind_range = 0;
  
@@ -31192,10 +31239,10 @@ index 0000000..8e3316c
 +TU_GENX(tu_CmdTraceRaysIndirect2KHR);
 diff --git a/src/freedreno/vulkan/tu_prism.cc b/src/freedreno/vulkan/tu_prism.cc
 new file mode 100644
-index 0000000..bd6cb16
+index 0000000..3d7ccbf
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.cc
-@@ -0,0 +1,3692 @@
+@@ -0,0 +1,3873 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -32661,10 +32708,24 @@ index 0000000..bd6cb16
 +tu_prism_device_finish(struct tu_device *device)
 +{
 +   struct tu_prism_state *st = &device->prism;
++   VkDevice dev = tu_device_to_handle(device);
 +   mtx_lock(&st->mtx);
 +   prism_pacer_stop(st);
 +   prism_auto_cleanup_locked(device);
 +   prism_proxy_cleanup_locked(device);
++   for (int i = 0; i < 3; i++) {
++      if (st->trackb_view[i]) {
++         device->vk.dispatch_table.DestroyImageView(dev, st->trackb_view[i], NULL);
++         st->trackb_view[i] = VK_NULL_HANDLE;
++      }
++      if (st->trackb_stale_view[i]) {
++         device->vk.dispatch_table.DestroyImageView(dev, st->trackb_stale_view[i], NULL);
++         st->trackb_stale_view[i] = VK_NULL_HANDLE;
++      }
++      st->trackb_img[i] = NULL;
++      st->trackb_view_img[i] = NULL;
++   }
++   st->trackb_active = false;
 +   for (int i = 0; i < TU_PRISM_MAX_SESSIONS; i++) {
 +      if (st->sessions[i]) {
 +         prism_session_destroy_locked(device, (struct tu_prism_session *)st->sessions[i]);
@@ -32676,6 +32737,100 @@ index 0000000..bd6cb16
 +   pthread_cond_destroy(&st->pacer_cv);
 +   pthread_mutex_destroy(&st->pacer_mtx);
 +   mtx_destroy(&st->mtx);
++}
++
++void
++tu_prism_trackb_tag(struct tu_cmd_buffer *cmd,
++                    struct tu_image *src_image,
++                    uint32_t tag)
++{
++   if (!cmd || !src_image)
++      return;
++   uint32_t slot = tag & 0x3u;
++   if (slot >= 3u)
++      return;
++   if (src_image->vk.extent.width < 128u || src_image->vk.extent.height < 64u)
++      return;
++
++   struct tu_prism_state *st = &cmd->device->prism;
++   mtx_lock(&st->mtx);
++   st->trackb_active = true;
++   st->trackb_img[slot] = src_image;
++   st->trackb_seq[slot]++;
++   st->trackb_last_frame = st->auto_frames;
++   if (slot == 0u) {
++      st->trackb_hl_w = src_image->vk.extent.width;
++      st->trackb_hl_h = src_image->vk.extent.height;
++   } else if (slot == 1u) {
++      st->trackb_mv_w = src_image->vk.extent.width;
++      st->trackb_mv_h = src_image->vk.extent.height;
++      if (tag & 0x04u)
++         st->trackb_reset_pending = true;
++      st->trackb_depth_inv = (tag & 0x08u) != 0u;
++      st->trackb_mv_in_px = (tag & 0x10u) != 0u;
++      st->trackb_mv_flip_y = (tag & 0x20u) != 0u;
++   } else if (slot == 2u) {
++      st->trackb_dep_w = src_image->vk.extent.width;
++      st->trackb_dep_h = src_image->vk.extent.height;
++   }
++   mtx_unlock(&st->mtx);
++}
++
++void
++tu_prism_on_destroy_image(struct tu_device *device,
++                          struct tu_image *image)
++{
++   struct tu_prism_state *st = &device->prism;
++   VkDevice dev = tu_device_to_handle(device);
++   mtx_lock(&st->mtx);
++   for (int i = 0; i < 3; i++) {
++      if (st->trackb_img[i] == image)
++         st->trackb_img[i] = NULL;
++      if (st->trackb_view_img[i] == image) {
++         if (st->trackb_stale_view[i])
++            device->vk.dispatch_table.DestroyImageView(dev, st->trackb_stale_view[i], NULL);
++         st->trackb_stale_view[i] = st->trackb_view[i];
++         st->trackb_view[i] = VK_NULL_HANDLE;
++         st->trackb_view_img[i] = NULL;
++      }
++   }
++   mtx_unlock(&st->mtx);
++}
++
++static VkImageView
++prism_trackb_ensure_view_locked(struct tu_device *device, int slot)
++{
++   struct tu_prism_state *st = &device->prism;
++   struct tu_image *img = st->trackb_img[slot];
++   if (!img)
++      return VK_NULL_HANDLE;
++   if (st->trackb_view_img[slot] == img && st->trackb_view[slot])
++      return st->trackb_view[slot];
++
++   VkDevice dev = tu_device_to_handle(device);
++   if (st->trackb_view[slot]) {
++      if (st->trackb_stale_view[slot])
++         device->vk.dispatch_table.DestroyImageView(dev, st->trackb_stale_view[slot], NULL);
++      st->trackb_stale_view[slot] = st->trackb_view[slot];
++      st->trackb_view[slot] = VK_NULL_HANDLE;
++      st->trackb_view_img[slot] = NULL;
++   }
++
++   VkImageAspectFlags aspect = vk_format_is_depth_or_stencil(img->vk.format)
++      ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
++   VkImageViewCreateInfo ivci = {
++      .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
++      .image = tu_image_to_handle(img),
++      .viewType = VK_IMAGE_VIEW_TYPE_2D,
++      .format = img->vk.format,
++      .subresourceRange = { aspect, 0, 1, 0, 1 },
++   };
++   VkImageView view = VK_NULL_HANDLE;
++   if (device->vk.dispatch_table.CreateImageView(dev, &ivci, NULL, &view) == VK_SUCCESS) {
++      st->trackb_view[slot] = view;
++      st->trackb_view_img[slot] = img;
++   }
++   return view;
 +}
 +
 +void
@@ -34566,14 +34721,79 @@ index 0000000..bd6cb16
 +                     0, VK_ACCESS_2_SHADER_WRITE_BIT,
 +                     VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
 +
++   /* Snapshot optional Track B direct engine MV / Depth / HUD-less views */
++   VkImageView tb_mv_view = VK_NULL_HANDLE;
++   VkImageView tb_dep_view = VK_NULL_HANDLE;
++   uint32_t tb_flags = 0u;
++   float tb_mv_sx = 1.0f, tb_mv_sy = 1.0f;
++   bool tb_active_now = false;
++   if (unlikely(st->trackb_active)) {
++      bool any_stale = st->trackb_stale_view[0] || st->trackb_stale_view[1] || st->trackb_stale_view[2];
++      if (any_stale)
++         prism_wait_all_slots_locked(device);
++      mtx_lock(&st->mtx);
++      for (int i = 0; i < 3; i++) {
++         if (st->trackb_stale_view[i]) {
++            device->vk.dispatch_table.DestroyImageView(dev, st->trackb_stale_view[i], NULL);
++            st->trackb_stale_view[i] = VK_NULL_HANDLE;
++         }
++      }
++      bool fresh = st->trackb_img[1] && (st->auto_frames - st->trackb_last_frame <= 4u);
++      if (fresh) {
++         tb_mv_view = prism_trackb_ensure_view_locked(device, 1);
++         tb_dep_view = prism_trackb_ensure_view_locked(device, 2);
++         if (tb_mv_view) {
++            tb_active_now = true;
++            tb_flags |= PRISM_FLAG_USE_MV;
++            if (tb_dep_view)
++               tb_flags |= PRISM_FLAG_USE_DEPTH;
++            if (st->trackb_depth_inv)
++               tb_flags |= PRISM_FLAG_DEPTH_INVERTED;
++            if (st->trackb_mv_in_px)
++               tb_flags |= PRISM_FLAG_MV_IN_PIXELS;
++            if (st->trackb_mv_flip_y)
++               tb_flags |= PRISM_FLAG_MV_FLIP_Y;
++            if (st->trackb_reset_pending) {
++               tb_flags |= PRISM_FLAG_RESET_HISTORY;
++               st->trackb_reset_pending = false;
++            }
++            static int tb_env_init = 0;
++            static bool tb_neg = false, tb_flipy = false;
++            if (!tb_env_init) {
++               const char *e1 = getenv("PRISM_TRACKB_NEG_MV");
++               const char *e2 = getenv("PRISM_TRACKB_FLIP_Y");
++               tb_neg = (e1 && e1[0] != '0');
++               tb_flipy = (e2 && e2[0] != '0');
++               tb_env_init = 1;
++            }
++            if (tb_neg) { tb_mv_sx = -1.0f; tb_mv_sy = -1.0f; }
++            if (tb_flipy) tb_flags ^= PRISM_FLAG_MV_FLIP_Y;
++            if (!st->trackb_logged_arm) {
++               st->trackb_logged_arm = true;
++               fprintf(stderr, "[ChromaVK PRISM] Track B armed! mv=%ux%u dep=%ux%u hl=%ux%u depth_inv=%d mv_px=%d flip_y=%d neg=%d\n",
++                       st->trackb_mv_w, st->trackb_mv_h,
++                       st->trackb_dep_w, st->trackb_dep_h,
++                       st->trackb_hl_w, st->trackb_hl_h,
++                       (int)st->trackb_depth_inv, (int)st->trackb_mv_in_px,
++                       (int)((tb_flags & PRISM_FLAG_MV_FLIP_Y) != 0u), (int)tb_neg);
++            }
++         }
++      }
++      mtx_unlock(&st->mtx);
++   }
++
 +   tu_prism_execute_info ei = {
 +      .sType = (VkStructureType)1000739001,
 +      .srcColorView = st->auto_src_view,
 +      .dstColorView = st->auto_dst_view,
++      .depthView = tb_dep_view,
++      .motionVectorView = tb_mv_view,
 +      .srcExtent = { sw, sh },
 +      .dstExtent = { dw, dh },
++      .mvScaleX = tb_mv_sx,
++      .mvScaleY = tb_mv_sy,
 +      .sharpness = st->auto_sharpness,
-+      .flags = (st->auto_frames == 0) ? PRISM_FLAG_RESET_HISTORY : 0u,
++      .flags = tb_flags | ((st->auto_frames == 0) ? PRISM_FLAG_RESET_HISTORY : 0u),
 +   };
 +   tu_CmdPrismExecuteCHROMA(cb, st->auto_session, &ei);
 +
@@ -34685,10 +34905,14 @@ index 0000000..bd6cb16
 +         .sType = (VkStructureType)1000739001,
 +         .srcColorView = st->auto_src_view,
 +         .dstColorView = st->auto_fg_view,
++         .depthView = tb_dep_view,
++         .motionVectorView = tb_mv_view,
 +         .srcExtent = { sw, sh },
 +         .dstExtent = { dw, dh },
++         .mvScaleX = tb_mv_sx,
++         .mvScaleY = tb_mv_sy,
 +         .interpAlpha = (float)(k + 1u) / (float)st->auto_fg,
-+         .flags = PRISM_FLAG_GENERATE_FRAME,
++         .flags = (tb_flags & ~PRISM_FLAG_RESET_HISTORY) | PRISM_FLAG_GENERATE_FRAME,
 +      };
 +      tu_CmdPrismExecuteCHROMA(fcb, st->auto_session, &fei);
 +
@@ -34785,7 +35009,7 @@ index 0000000..bd6cb16
 +   if (st->auto_frames == 1 || st->auto_frames == 10 || (st->auto_frames % 60) == 0) {
 +      tu_prism_status pst = { .sType = (VkStructureType)1000739002 };
 +      if (tu_GetPrismStatusCHROMA(dev, st->auto_session, &pst) == VK_SUCCESS) {
-+         fprintf(stderr, "[ChromaVK PRISM] %s frame=%llu gen=%llu skip=%llu %ux%u->%ux%u fg=%ux pace=%.1fms dt=%.1fms backend=%s npuConn=%u flow=%uus\n",
++         fprintf(stderr, "[ChromaVK PRISM] %s frame=%llu gen=%llu skip=%llu %ux%u->%ux%u fg=%ux pace=%.1fms dt=%.1fms trackB=%d mv=%ux%u dep=%ux%u hl=%ux%u backend=%s npuConn=%u flow=%uus\n",
 +                 is_proxy ? "proxy" : "auto",
 +                 (unsigned long long)st->auto_frames,
 +                 (unsigned long long)st->auto_fg_gen,
@@ -34793,6 +35017,10 @@ index 0000000..bd6cb16
 +                 sw, sh, dw, dh, st->auto_fg,
 +                 (double)st->auto_last_pace_ns / 1e6,
 +                 (double)st->auto_ema_dt_ns / 1e6,
++                 tb_active_now ? 1 : 0,
++                 st->trackb_mv_w, st->trackb_mv_h,
++                 st->trackb_dep_w, st->trackb_dep_h,
++                 st->trackb_hl_w, st->trackb_hl_h,
 +                 pst.activeBackend == 1 ? "NPU-HVX" : "GPU",
 +                 pst.npuConnected, pst.lastFlowUs);
 +      }
@@ -34890,10 +35118,10 @@ index 0000000..bd6cb16
 +}
 diff --git a/src/freedreno/vulkan/tu_prism.h b/src/freedreno/vulkan/tu_prism.h
 new file mode 100644
-index 0000000..a0f54af
+index 0000000..205a802
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.h
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,198 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -34910,6 +35138,7 @@ index 0000000..a0f54af
 +
 +struct tu_device;
 +struct tu_cmd_buffer;
++struct tu_image;
 +
 +/* Public-compatible ABI structs matching VK_CHROMA_prism (vk_chroma_prism.h) */
 +#define TU_PRISM_MAX_SESSIONS 8
@@ -35030,6 +35259,24 @@ index 0000000..a0f54af
 +   uint32_t proxy_count;
 +   VkImage proxy_imgs[8];
 +   VkDeviceMemory proxy_mems[8];
++
++   /* Track B direct game-hook bridge (amd_fidelityfx_framegeneration_dx12.dll shim):
++    * slots: 0 = HUD-less color, 1 = motion vectors, 2 = depth */
++   bool trackb_active;
++   bool trackb_depth_inv;
++   bool trackb_mv_in_px;
++   bool trackb_mv_flip_y;
++   bool trackb_reset_pending;
++   bool trackb_logged_arm;
++   struct tu_image *trackb_img[3];
++   VkImageView trackb_view[3];
++   struct tu_image *trackb_view_img[3];
++   VkImageView trackb_stale_view[3];
++   uint64_t trackb_seq[3];
++   uint64_t trackb_last_frame;
++   uint32_t trackb_mv_w, trackb_mv_h;
++   uint32_t trackb_dep_w, trackb_dep_h;
++   uint32_t trackb_hl_w, trackb_hl_h;
 +};
 +
 +void tu_prism_device_init(struct tu_device *device);
@@ -35060,6 +35307,13 @@ index 0000000..a0f54af
 +void tu_prism_note_depth_pass(struct tu_cmd_buffer *cmd,
 +                              VkImageView depth_view,
 +                              VkExtent2D extent);
++
++void tu_prism_trackb_tag(struct tu_cmd_buffer *cmd,
++                         struct tu_image *src_image,
++                         uint32_t tag);
++
++void tu_prism_on_destroy_image(struct tu_device *device,
++                               struct tu_image *image);
 +
 +#ifdef __cplusplus
 +}

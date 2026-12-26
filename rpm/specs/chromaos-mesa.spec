@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        30.chromaos%{?dist}
+Release:        31.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,15 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-31.chromaos
+- Add PRISM Track B zero-copy sentinel tag bridge (tu_CmdCopyImage2
+  2041x1 tag hook + tu_DestroyImage deferred view cleanup) so DX12 FFX
+  FG shim feeds real engine motion vectors and inverted depth straight
+  into ChromaVK PRISM (skips optical flow; CP2077 GPU 85% -> 73%,
+  CPU 103.8C -> 98.4C, skip=1/2580)
+- Add PRISM_FLAG_DEPTH_INVERTED support in prism_fg_dilate.comp and
+  prism_fg_warp.comp for reverse-Z [1..0] games like Cyberpunk 2077
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-30.chromaos
 - Fix PRISM FG drop rate (53%-76% -> 100%, skip=0): reserve extra spare
   swapchain images (auto_fg + 1, capped at 8) and use 6ms AcquireNextImage
