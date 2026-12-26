@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        28.chromaos%{?dist}
+Release:        29.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,18 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-29.chromaos
+- Fix 231x-284x morton_sort regression on Adreno 830: use subgroupShuffleXor
+  in runtime morton_sort.comp and fold shuffle(val, gl_SubgroupInvocationID ^
+  uniform_mask) to shuffle_xor in ir3_lower_subgroups.c (single-cycle shfl.xor
+  instead of 64-iteration make_shuffle_uniform loop)
+- Subgroup-reduce min_bounds/max_bounds in runtime BVH leaf.h (128x fewer
+  serialized global atomics)
+- Pack encode.comp internal node writes into uvec4 stores and replace spin-loop
+  AcquireRelease barrier with atomicLoad(Acquire|MakeVisible) and Release publish
+- Bump MAX_STACK_DEPTH_RT from 4 to 8 and guard find_lsb(0) underflow in
+  tu_nir_lower_ray_query.cc (Cyberpunk 2077 1280x800 DXR 1.2 @ 734 MHz:
+  avg 4.55 -> 9.76 FPS, min 1.16 -> 4.81 FPS, outdoor RT ~800 -> 173 ms)
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-28.chromaos
 - Add early low-IOVA fsr_shadow_bo (< 0x108000000) and CP_MEMCPY relocation in
   tu_renderpass_begin for all FSR attachments to eliminate Adreno 830 UCHE PLVL=1

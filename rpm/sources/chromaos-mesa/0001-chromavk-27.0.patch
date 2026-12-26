@@ -1,6 +1,6 @@
 diff --git a/LICENSE b/LICENSE
 new file mode 100644
-index 00000000..f288702d
+index 0000000..f288702
 --- /dev/null
 +++ b/LICENSE
 @@ -0,0 +1,674 @@
@@ -680,7 +680,7 @@ index 00000000..f288702d
 +<https://www.gnu.org/licenses/why-not-lgpl.html>.
 diff --git a/README.md b/README.md
 new file mode 100644
-index 00000000..7d673734
+index 0000000..7d67373
 --- /dev/null
 +++ b/README.md
 @@ -0,0 +1,46 @@
@@ -731,7 +731,7 @@ index 00000000..7d673734
 +
 +Upstream Mesa 3D files included in this repository retain their original copyrights and permissive licenses (MIT, BSD-3-Clause, Apache-2.0, SGI-B-2.0, and others; see [`licenses/`](licenses/) and individual file headers).
 diff --git a/include/drm-uapi/msm_drm.h b/include/drm-uapi/msm_drm.h
-index 7f2e594b..82d211d7 100644
+index 7f2e594..82d211d 100644
 --- a/include/drm-uapi/msm_drm.h
 +++ b/include/drm-uapi/msm_drm.h
 @@ -118,6 +118,7 @@ struct drm_msm_timespec {
@@ -769,7 +769,7 @@ index 7f2e594b..82d211d7 100644
  #if defined(__cplusplus)
  }
 diff --git a/src/compiler/glsl/float64.glsl b/src/compiler/glsl/float64.glsl
-index c65aada6..c338340f 100644
+index c65aada..c338340 100644
 --- a/src/compiler/glsl/float64.glsl
 +++ b/src/compiler/glsl/float64.glsl
 @@ -960,6 +960,225 @@ __fmad64(uint64_t a, uint64_t b, uint64_t c)
@@ -999,7 +999,7 @@ index c65aada6..c338340f 100644
   * number of bits given in `count'.  Any bits shifted off are lost.  The value
   * of `count' can be arbitrarily large; in particular, if `count' is greater
 diff --git a/src/compiler/nir/nir.c b/src/compiler/nir/nir.c
-index 335734e9..0aa52cff 100644
+index 335734e..0aa52cf 100644
 --- a/src/compiler/nir/nir.c
 +++ b/src/compiler/nir/nir.c
 @@ -3050,6 +3050,10 @@ nir_instr_can_change_active_invocations(nir_instr *instr)
@@ -1034,7 +1034,7 @@ index 335734e9..0aa52cff 100644
     default:
        UNREACHABLE("Not a call intrinsic");
 diff --git a/src/compiler/nir/nir.h b/src/compiler/nir/nir.h
-index 5a1e51a4..49001671 100644
+index 5a1e51a..4900167 100644
 --- a/src/compiler/nir/nir.h
 +++ b/src/compiler/nir/nir.h
 @@ -259,6 +259,33 @@ typedef enum {
@@ -1127,7 +1127,7 @@ index 5a1e51a4..49001671 100644
     bool lower_boolean_shuffle : 1;
  } nir_lower_subgroups_options;
 diff --git a/src/compiler/nir/nir_builtin_builder.c b/src/compiler/nir/nir_builtin_builder.c
-index 7c9b8c73..269cc4ef 100644
+index 7c9b8c7..269cc4e 100644
 --- a/src/compiler/nir/nir_builtin_builder.c
 +++ b/src/compiler/nir/nir_builtin_builder.c
 @@ -279,12 +279,18 @@ nir_atan(nir_builder *b, nir_def *y_over_x)
@@ -1155,7 +1155,7 @@ index 7c9b8c73..269cc4ef 100644
     /* range-reduction fixup value */
     nir_def *bias = nir_bcsel(b, le_1, nir_imm_floatN_t(b, 0, bit_size),
 diff --git a/src/compiler/nir/nir_deref.c b/src/compiler/nir/nir_deref.c
-index d2aae0e0..1e0cc62c 100644
+index d2aae0e..1e0cc62 100644
 --- a/src/compiler/nir/nir_deref.c
 +++ b/src/compiler/nir/nir_deref.c
 @@ -1324,10 +1324,28 @@ is_vector_bitcast_deref(nir_deref_instr *cast,
@@ -1188,7 +1188,7 @@ index d2aae0e0..1e0cc62c 100644
  }
  
 diff --git a/src/compiler/nir/nir_divergence_analysis.c b/src/compiler/nir/nir_divergence_analysis.c
-index 7cfd9dbc..325a0614 100644
+index 7cfd9db..325a061 100644
 --- a/src/compiler/nir/nir_divergence_analysis.c
 +++ b/src/compiler/nir/nir_divergence_analysis.c
 @@ -403,6 +403,8 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
@@ -1212,7 +1212,7 @@ index 7cfd9dbc..325a0614 100644
     case nir_intrinsic_ballot_bit_count_inclusive:
     case nir_intrinsic_write_invocation_amd:
 diff --git a/src/compiler/nir/nir_intrinsics.py b/src/compiler/nir/nir_intrinsics.py
-index be7d1602..95c9dbcf 100644
+index be7d160..95c9dbc 100644
 --- a/src/compiler/nir/nir_intrinsics.py
 +++ b/src/compiler/nir/nir_intrinsics.py
 @@ -655,6 +655,16 @@ intrinsic("inclusive_scan", src_comp=[0], dest_comp=0, bit_sizes=src0,
@@ -1278,7 +1278,7 @@ index be7d1602..95c9dbcf 100644
  # Per-view gl_FragSizeEXT and gl_FragCoord offset.
  intrinsic("load_frag_size_ir3", src_comp=[1], dest_comp=2, indices=[RANGE],
 diff --git a/src/compiler/nir/nir_lower_double_ops.c b/src/compiler/nir/nir_lower_double_ops.c
-index 61fa02de..63ea3ca6 100644
+index 61fa02d..63ea3ca 100644
 --- a/src/compiler/nir/nir_lower_double_ops.c
 +++ b/src/compiler/nir/nir_lower_double_ops.c
 @@ -674,6 +674,10 @@ lower_doubles_instr_to_soft(nir_builder *b, nir_alu_instr *instr,
@@ -1293,7 +1293,7 @@ index 61fa02de..63ea3ca6 100644
        name = "__fsat64";
        mangled_name = "__fsat64(u641;";
 diff --git a/src/compiler/nir/nir_lower_explicit_io.c b/src/compiler/nir/nir_lower_explicit_io.c
-index 0a8aa0d9..32cca90b 100644
+index 0a8aa0d..32cca90 100644
 --- a/src/compiler/nir/nir_lower_explicit_io.c
 +++ b/src/compiler/nir/nir_lower_explicit_io.c
 @@ -1416,12 +1416,12 @@ build_addr(nir_builder *b, nir_intrinsic_instr *intrin, nir_def *base_addr,
@@ -1314,7 +1314,7 @@ index 0a8aa0d9..32cca90b 100644
        /* Don't try to shift more than the alignment would allow. This ensures
         * we can just right-shift casts.
 diff --git a/src/compiler/nir/nir_lower_shader_calls.c b/src/compiler/nir/nir_lower_shader_calls.c
-index a626491b..a9f39969 100644
+index a626491..a9f3996 100644
 --- a/src/compiler/nir/nir_lower_shader_calls.c
 +++ b/src/compiler/nir/nir_lower_shader_calls.c
 @@ -69,7 +69,9 @@ instr_is_shader_call(nir_instr *instr)
@@ -1376,7 +1376,7 @@ index a626491b..a9f39969 100644
                 if (nir_intrinsic_call_idx(intrin) != call_idx)
                    continue;
 diff --git a/src/compiler/nir/nir_lower_subgroups.c b/src/compiler/nir/nir_lower_subgroups.c
-index 55bbec84..9b756919 100644
+index 55bbec8..9b75691 100644
 --- a/src/compiler/nir/nir_lower_subgroups.c
 +++ b/src/compiler/nir/nir_lower_subgroups.c
 @@ -808,6 +808,33 @@ build_scan_full(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
@@ -1609,7 +1609,7 @@ index 55bbec84..9b756919 100644
        if (options->lower_rotate_to_shuffle &&
            (!options->lower_boolean_shuffle || intrin->src[0].ssa->bit_size != 1))
 diff --git a/src/compiler/nir/nir_opt_access.c b/src/compiler/nir/nir_opt_access.c
-index 98ef4991..1da60cf7 100644
+index 98ef499..1da60cf 100644
 --- a/src/compiler/nir/nir_opt_access.c
 +++ b/src/compiler/nir/nir_opt_access.c
 @@ -190,6 +190,10 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
@@ -1624,7 +1624,7 @@ index 98ef4991..1da60cf7 100644
        break;
  
 diff --git a/src/compiler/nir/nir_opt_combine_stores.c b/src/compiler/nir/nir_opt_combine_stores.c
-index 444cb242..320f1731 100644
+index 444cb24..320f173 100644
 --- a/src/compiler/nir/nir_opt_combine_stores.c
 +++ b/src/compiler/nir/nir_opt_combine_stores.c
 @@ -371,7 +371,14 @@ combine_stores_block(struct combine_stores_state *state, nir_block *block)
@@ -1644,7 +1644,7 @@ index 444cb242..320f1731 100644
              nir_src_as_deref(*nir_get_shader_call_payload_src(intrin));
           combine_stores_with_deref(state, payload);
 diff --git a/src/compiler/nir/nir_opt_copy_prop_vars.c b/src/compiler/nir/nir_opt_copy_prop_vars.c
-index 85ee3bf7..7dd12a79 100644
+index 85ee3bf..7dd12a7 100644
 --- a/src/compiler/nir/nir_opt_copy_prop_vars.c
 +++ b/src/compiler/nir/nir_opt_copy_prop_vars.c
 @@ -204,7 +204,14 @@ gather_vars_written(struct copy_prop_var_state *state,
@@ -1707,7 +1707,7 @@ index 85ee3bf7..7dd12a79 100644
           if (debug)
              dump_instr(instr);
 diff --git a/src/compiler/nir/nir_opt_dead_write_vars.c b/src/compiler/nir/nir_opt_dead_write_vars.c
-index 1c54818f..2770aa91 100644
+index 1c54818..2770aa9 100644
 --- a/src/compiler/nir/nir_opt_dead_write_vars.c
 +++ b/src/compiler/nir/nir_opt_dead_write_vars.c
 @@ -213,7 +213,10 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
@@ -1759,7 +1759,7 @@ index 1c54818f..2770aa91 100644
        case nir_intrinsic_deref_atomic_swap:
        case nir_intrinsic_load_deref: {
 diff --git a/src/compiler/nir/nir_opt_ray_queries.c b/src/compiler/nir/nir_opt_ray_queries.c
-index af5641bb..2430dbad 100644
+index af5641b..2430dba 100644
 --- a/src/compiler/nir/nir_opt_ray_queries.c
 +++ b/src/compiler/nir/nir_opt_ray_queries.c
 @@ -36,11 +36,8 @@
@@ -1816,7 +1816,7 @@ index af5641bb..2430dbad 100644
              continue;
  
 diff --git a/src/compiler/spirv/spirv_to_nir.c b/src/compiler/spirv/spirv_to_nir.c
-index 9c7b9cd2..98de4681 100644
+index 9c7b9cd..98de468 100644
 --- a/src/compiler/spirv/spirv_to_nir.c
 +++ b/src/compiler/spirv/spirv_to_nir.c
 @@ -102,6 +102,7 @@ static const struct spirv_capabilities implemented_capabilities = {
@@ -2551,7 +2551,7 @@ index 9c7b9cd2..98de4681 100644
     case SpvOpLifetimeStop:
        break;
 diff --git a/src/compiler/spirv/vtn_alu.c b/src/compiler/spirv/vtn_alu.c
-index 9bb876ec..6b023ec5 100644
+index 9bb876e..6b023ec 100644
 --- a/src/compiler/spirv/vtn_alu.c
 +++ b/src/compiler/spirv/vtn_alu.c
 @@ -169,6 +169,10 @@ vtn_mediump_downconvert_value(struct vtn_builder *b, struct vtn_ssa_value *src)
@@ -3052,7 +3052,7 @@ index 9bb876ec..6b023ec5 100644
  
     vtn_fail_if(src->num_components * src->bit_size !=
 diff --git a/src/compiler/spirv/vtn_constants.c b/src/compiler/spirv/vtn_constants.c
-index cfc206a1..7d0e54d2 100644
+index cfc206a..7d0e54d 100644
 --- a/src/compiler/spirv/vtn_constants.c
 +++ b/src/compiler/spirv/vtn_constants.c
 @@ -17,7 +17,6 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
@@ -3143,7 +3143,7 @@ index cfc206a1..7d0e54d2 100644
        }
  
 diff --git a/src/compiler/spirv/vtn_glsl450.c b/src/compiler/spirv/vtn_glsl450.c
-index a0e53bb9..db306d43 100644
+index a0e53bb..db306d4 100644
 --- a/src/compiler/spirv/vtn_glsl450.c
 +++ b/src/compiler/spirv/vtn_glsl450.c
 @@ -186,136 +186,94 @@ vtn_nir_alu_op_for_spirv_glsl_opcode(struct vtn_builder *b,
@@ -3534,7 +3534,7 @@ index a0e53bb9..db306d43 100644
  
     if (mediump_16bit)
 diff --git a/src/compiler/spirv/vtn_private.h b/src/compiler/spirv/vtn_private.h
-index fae53849..307bfc8f 100644
+index fae5384..307bfc8 100644
 --- a/src/compiler/spirv/vtn_private.h
 +++ b/src/compiler/spirv/vtn_private.h
 @@ -277,6 +277,7 @@ enum vtn_base_type {
@@ -3546,7 +3546,7 @@ index fae53849..307bfc8f 100644
     vtn_base_type_event,
     vtn_base_type_cooperative_matrix,
 diff --git a/src/compiler/spirv/vtn_subgroup.c b/src/compiler/spirv/vtn_subgroup.c
-index a1af8809..0c52c449 100644
+index a1af880..0c52c44 100644
 --- a/src/compiler/spirv/vtn_subgroup.c
 +++ b/src/compiler/spirv/vtn_subgroup.c
 @@ -465,6 +465,7 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
@@ -3616,7 +3616,7 @@ index a1af8809..0c52c449 100644
     }
  
 diff --git a/src/compiler/spirv/vtn_variables.c b/src/compiler/spirv/vtn_variables.c
-index 22f7f289..702953bb 100644
+index 22f7f28..702953b 100644
 --- a/src/compiler/spirv/vtn_variables.c
 +++ b/src/compiler/spirv/vtn_variables.c
 @@ -497,16 +497,20 @@ vtn_pointer_dereference(struct vtn_builder *b,
@@ -3815,7 +3815,7 @@ index 22f7f289..702953bb 100644
        struct vtn_value *dest_val = vtn_pointer_value(b, w[1]);
        struct vtn_value *src_val = vtn_pointer_value(b, w[2]);
 diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
-index 00f89452..5559625a 100644
+index 00f8945..5559625 100644
 --- a/src/freedreno/common/freedreno_devices.py
 +++ b/src/freedreno/common/freedreno_devices.py
 @@ -1602,6 +1602,8 @@ add_gpus([
@@ -3828,7 +3828,7 @@ index 00f89452..5559625a 100644
      ))
  
 diff --git a/src/freedreno/drm/msm/msm_common.h b/src/freedreno/drm/msm/msm_common.h
-index cb3718f5..4be4c06e 100644
+index cb3718f..4be4c06 100644
 --- a/src/freedreno/drm/msm/msm_common.h
 +++ b/src/freedreno/drm/msm/msm_common.h
 @@ -45,6 +45,25 @@ msm_common_gem_new(int fd, uint64_t size, uint32_t msm_flags,
@@ -3858,7 +3858,7 @@ index cb3718f5..4be4c06e 100644
  msm_common_gem_close(int fd, uint32_t gem_handle)
  {
 diff --git a/src/freedreno/fdl/fd6_format_table.c b/src/freedreno/fdl/fd6_format_table.c
-index 9d72bb87..9d6efac7 100644
+index 9d72bb8..9d6efac 100644
 --- a/src/freedreno/fdl/fd6_format_table.c
 +++ b/src/freedreno/fdl/fd6_format_table.c
 @@ -207,6 +207,7 @@ static const struct fd6_format formats[PIPE_FORMAT_COUNT] = {
@@ -3870,7 +3870,7 @@ index 9d72bb87..9d6efac7 100644
     FMT(B10G10R10X2_UNORM, NONE,             10_10_10_2_UNORM, 10_10_10_2_UNORM_DEST, WXYZ),
     V__(R10G10B10A2_SNORM,   10_10_10_2_SNORM,   WZYX),
 diff --git a/src/freedreno/fdl/fd6_layout.c b/src/freedreno/fdl/fd6_layout.c
-index 19c38a2d..fdbd1b8c 100644
+index 19c38a2..fdbd1b8 100644
 --- a/src/freedreno/fdl/fd6_layout.c
 +++ b/src/freedreno/fdl/fd6_layout.c
 @@ -101,7 +101,7 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
@@ -3934,7 +3934,7 @@ index 19c38a2d..fdbd1b8c 100644
  
     /* Place the UBWC slices before the uncompressed slices, because the
 diff --git a/src/freedreno/fdl/fd6_view.cc b/src/freedreno/fdl/fd6_view.cc
-index 4e5fa9fe..52f277d5 100644
+index 4e5fa9f..52f277d 100644
 --- a/src/freedreno/fdl/fd6_view.cc
 +++ b/src/freedreno/fdl/fd6_view.cc
 @@ -191,6 +191,9 @@ fdl6_view_init(struct fdl6_view *view, const struct fdl_layout **layouts,
@@ -4012,7 +4012,7 @@ index 4e5fa9fe..52f277d5 100644
  
     enum a6xx_format color_format =
 diff --git a/src/freedreno/fdl/freedreno_layout.c b/src/freedreno/fdl/freedreno_layout.c
-index 494af130..88515c54 100644
+index 494af13..88515c5 100644
 --- a/src/freedreno/fdl/freedreno_layout.c
 +++ b/src/freedreno/fdl/freedreno_layout.c
 @@ -179,3 +179,51 @@ fdl_get_sparse_block_size(enum pipe_format format, uint32_t nr_samples,
@@ -4068,7 +4068,7 @@ index 494af130..88515c54 100644
 +}
 +
 diff --git a/src/freedreno/fdl/freedreno_layout.h b/src/freedreno/fdl/freedreno_layout.h
-index 7cf7ea48..0e34931d 100644
+index 7cf7ea4..0e34931 100644
 --- a/src/freedreno/fdl/freedreno_layout.h
 +++ b/src/freedreno/fdl/freedreno_layout.h
 @@ -276,25 +276,25 @@ fdl_level_linear(const struct fdl_layout *layout, int level)
@@ -4128,7 +4128,7 @@ index 7cf7ea48..0e34931d 100644
     unsigned char swiz[4];
     enum pipe_format format;
 diff --git a/src/freedreno/ir3/ir3.c b/src/freedreno/ir3/ir3.c
-index 95a4658d..acf94888 100644
+index 95a4658..acf9488 100644
 --- a/src/freedreno/ir3/ir3.c
 +++ b/src/freedreno/ir3/ir3.c
 @@ -215,6 +215,8 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
@@ -4141,7 +4141,7 @@ index 95a4658d..acf94888 100644
     case MESA_SHADER_COMPUTE:
     case MESA_SHADER_FRAGMENT: {
 diff --git a/src/freedreno/ir3/ir3.h b/src/freedreno/ir3/ir3.h
-index 87ec2dd5..01e8202c 100644
+index 87ec2dd..01e8202 100644
 --- a/src/freedreno/ir3/ir3.h
 +++ b/src/freedreno/ir3/ir3.h
 @@ -1410,7 +1410,8 @@ is_mov(struct ir3_instruction *instr)
@@ -4185,7 +4185,7 @@ index 87ec2dd5..01e8202c 100644
  INSTR3(LDG)
  INSTR3(LDL)
 diff --git a/src/freedreno/ir3/ir3_compiler.c b/src/freedreno/ir3/ir3_compiler.c
-index b0a0be94..7023412b 100644
+index b0a0be9..7023412 100644
 --- a/src/freedreno/ir3/ir3_compiler.c
 +++ b/src/freedreno/ir3/ir3_compiler.c
 @@ -191,6 +191,7 @@ static const nir_shader_compiler_options ir3_base_options = {
@@ -4206,7 +4206,7 @@ index b0a0be94..7023412b 100644
     compiler->nir_options.cb_data = compiler;
  
 diff --git a/src/freedreno/ir3/ir3_compiler.h b/src/freedreno/ir3/ir3_compiler.h
-index 8f3f85a5..02b4f32c 100644
+index 8f3f85a..02b4f32 100644
 --- a/src/freedreno/ir3/ir3_compiler.h
 +++ b/src/freedreno/ir3/ir3_compiler.h
 @@ -346,6 +346,8 @@ shader_debug_enabled(mesa_shader_stage type, bool internal)
@@ -4219,7 +4219,7 @@ index 8f3f85a5..02b4f32c 100644
     case MESA_SHADER_KERNEL:
        return !!(ir3_shader_debug & IR3_DBG_SHADER_CS);
 diff --git a/src/freedreno/ir3/ir3_compiler_nir.c b/src/freedreno/ir3/ir3_compiler_nir.c
-index d39e3553..339eace1 100644
+index d39e355..339eace 100644
 --- a/src/freedreno/ir3/ir3_compiler_nir.c
 +++ b/src/freedreno/ir3/ir3_compiler_nir.c
 @@ -2156,7 +2156,9 @@ emit_intrinsic_barrier(struct ir3_context *ctx, nir_intrinsic_instr *intr)
@@ -4371,7 +4371,7 @@ index d39e3553..339eace1 100644
           ir3_find_sysval_regid(so, SYSTEM_VALUE_LOCAL_INVOCATION_ID);
        so->cs.work_group_id =
 diff --git a/src/freedreno/ir3/ir3_ldg_stg.h b/src/freedreno/ir3/ir3_ldg_stg.h
-index d94de4da..46711056 100644
+index d94de4d..4671105 100644
 --- a/src/freedreno/ir3/ir3_ldg_stg.h
 +++ b/src/freedreno/ir3/ir3_ldg_stg.h
 @@ -79,11 +79,14 @@ static struct ldg_stg_offset
@@ -4400,7 +4400,7 @@ index d94de4da..46711056 100644
              : intr->src[0].ssa->bit_size;
        assert(nir_intrinsic_offset_shift(intr) == ffs(bit_size / 8) - 1);
 diff --git a/src/freedreno/ir3/ir3_legalize.c b/src/freedreno/ir3/ir3_legalize.c
-index abe8f6b5..c609ddc2 100644
+index abe8f6b..c609ddc 100644
 --- a/src/freedreno/ir3/ir3_legalize.c
 +++ b/src/freedreno/ir3/ir3_legalize.c
 @@ -1113,7 +1113,6 @@ retarget_jump(struct ir3_instruction *instr, struct ir3_block *new_target)
@@ -4474,8 +4474,64 @@ index abe8f6b5..c609ddc2 100644
        /* Detect the case where the block ends either with:
         * - A single unconditional jump to the next block.
         * - Two jump instructions with opposite conditions, and one of the
+diff --git a/src/freedreno/ir3/ir3_lower_subgroups.c b/src/freedreno/ir3/ir3_lower_subgroups.c
+index c354289..e2b9ca5 100644
+--- a/src/freedreno/ir3/ir3_lower_subgroups.c
++++ b/src/freedreno/ir3/ir3_lower_subgroups.c
+@@ -845,19 +845,44 @@ lower_shuffle(nir_builder *b, nir_instr *instr, void *data)
+    nir_def *val = intrin->src[0].ssa;
+    nir_def *index = intrin->src[1].ssa;
+ 
+-   if (intrin->intrinsic == nir_intrinsic_shuffle) {
+-      /* The hw only does relative shuffles/rotates so transform shuffle(val, x)
+-       * into rotate(val, x - gl_SubgroupInvocationID) which is valid since we
+-       * make sure to only use it with uniform indices.
++   nir_intrinsic_op op = intrin->intrinsic;
++   if (op == nir_intrinsic_shuffle) {
++      /* Fold shuffle(val, gl_SubgroupInvocationID ^ uniform_mask) into
++       * shuffle_xor(val, uniform_mask) so it compiles to a single shfl.xor
++       * instead of a 64-iteration make_shuffle_uniform() loop.
+        */
+-      index = nir_isub(b, index, nir_load_subgroup_invocation(b));
++      if (index->num_components == 1 && nir_src_is_alu(intrin->src[1])) {
++         nir_alu_instr *alu = nir_def_as_alu(index);
++         if (alu->op == nir_op_ixor) {
++            nir_def *a = alu->src[0].src.ssa;
++            nir_def *c = alu->src[1].src.ssa;
++            bool a_is_id = nir_src_is_intrinsic(alu->src[0].src) &&
++               nir_def_as_intrinsic(a)->intrinsic == nir_intrinsic_load_subgroup_invocation;
++            bool c_is_id = nir_src_is_intrinsic(alu->src[1].src) &&
++               nir_def_as_intrinsic(c)->intrinsic == nir_intrinsic_load_subgroup_invocation;
++            if (a_is_id && !c->divergent) {
++               op = nir_intrinsic_shuffle_xor;
++               index = c;
++            } else if (c_is_id && !a->divergent) {
++               op = nir_intrinsic_shuffle_xor;
++               index = a;
++            }
++         }
++      }
++      if (op == nir_intrinsic_shuffle) {
++         /* The hw only does relative shuffles/rotates so transform shuffle(val, x)
++          * into rotate(val, x - gl_SubgroupInvocationID) which is valid since we
++          * make sure to only use it with uniform indices.
++          */
++         index = nir_isub(b, index, nir_load_subgroup_invocation(b));
++      }
+    }
+ 
+    if (!index->divergent) {
+-      return shuffle_to_uniform(b, intrin->intrinsic, val, index);
++      return shuffle_to_uniform(b, op, val, index);
+    }
+ 
+-   return make_shuffle_uniform(b, val, index, intrin->intrinsic);
++   return make_shuffle_uniform(b, val, index, op);
+ }
+ 
+ /* Lower (relative) shuffles to be able to use the shfl instruction. One quirk
 diff --git a/src/freedreno/ir3/ir3_nir.c b/src/freedreno/ir3/ir3_nir.c
-index 6cc08f09..1bc9ba58 100644
+index 6cc08f0..1bc9ba5 100644
 --- a/src/freedreno/ir3/ir3_nir.c
 +++ b/src/freedreno/ir3/ir3_nir.c
 @@ -164,7 +164,7 @@ ir3_nir_should_scalarize_mem(const nir_intrinsic_instr *intrin, const void *data
@@ -4856,7 +4912,7 @@ index 6cc08f09..1bc9ba58 100644
        upload_unit = compiler->const_upload_unit;
     }
 diff --git a/src/freedreno/ir3/ir3_nir.h b/src/freedreno/ir3/ir3_nir.h
-index 2bb0956a..bc211b3b 100644
+index 2bb0956..bc211b3 100644
 --- a/src/freedreno/ir3/ir3_nir.h
 +++ b/src/freedreno/ir3/ir3_nir.h
 @@ -48,6 +48,10 @@ bool ir3_nir_lower_gs(nir_shader *shader);
@@ -4879,7 +4935,7 @@ index 2bb0956a..bc211b3b 100644
     case nir_intrinsic_load_ssbo:
     case nir_intrinsic_load_ubo:
 diff --git a/src/freedreno/ir3/ir3_ra.c b/src/freedreno/ir3/ir3_ra.c
-index 463cd704..460031f5 100644
+index 463cd70..460031f 100644
 --- a/src/freedreno/ir3/ir3_ra.c
 +++ b/src/freedreno/ir3/ir3_ra.c
 @@ -2771,7 +2771,7 @@ ir3_ra_get_reg_file_limits(struct ir3_shader_variant *v)
@@ -4901,7 +4957,7 @@ index 463cd704..460031f5 100644
        phys_file_size = MIN2(phys_file_size, calc_cs_barrier_reg_budget(v, false));
  
 diff --git a/src/freedreno/ir3/ir3_shader.c b/src/freedreno/ir3/ir3_shader.c
-index c0f2d4c3..34ce9ebf 100644
+index c0f2d4c..34ce9eb 100644
 --- a/src/freedreno/ir3/ir3_shader.c
 +++ b/src/freedreno/ir3/ir3_shader.c
 @@ -599,12 +599,15 @@ alloc_variant(struct ir3_shader *shader, const struct ir3_shader_key *key,
@@ -4939,7 +4995,7 @@ index c0f2d4c3..34ce9ebf 100644
        key->fsamples = ~0;
        memset(key->fsampler_swizzles, 0xff, sizeof(key->fsampler_swizzles));
 diff --git a/src/freedreno/ir3/ir3_shader.h b/src/freedreno/ir3/ir3_shader.h
-index 2f1269bd..2575120f 100644
+index 2f1269b..2575120 100644
 --- a/src/freedreno/ir3/ir3_shader.h
 +++ b/src/freedreno/ir3/ir3_shader.h
 @@ -50,7 +50,7 @@ struct ir3_driver_params_cs {
@@ -5013,7 +5069,7 @@ index 2f1269bd..2575120f 100644
        if (fs->inputs[j].slot == VARYING_SLOT_PRIMITIVE_ID) {
           l->primid_loc = fs->inputs[j].inloc;
 diff --git a/src/freedreno/ir3/ir3_spill.c b/src/freedreno/ir3/ir3_spill.c
-index 503f49cf..8cc8c965 100644
+index 503f49c..8cc8c96 100644
 --- a/src/freedreno/ir3/ir3_spill.c
 +++ b/src/freedreno/ir3/ir3_spill.c
 @@ -66,9 +66,106 @@ struct ra_spill_interval {
@@ -5322,7 +5378,7 @@ index 503f49cf..8cc8c965 100644
     ra_spill_ctx_insert(ctx, interval);
 diff --git a/src/freedreno/vulkan/bvh/compress_leaves.comp b/src/freedreno/vulkan/bvh/compress_leaves.comp
 new file mode 100644
-index 00000000..b881c5b4
+index 0000000..b881c5b
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/compress_leaves.comp
 @@ -0,0 +1,481 @@
@@ -5808,7 +5864,7 @@ index 00000000..b881c5b4
 +   }
 +}
 diff --git a/src/freedreno/vulkan/bvh/copy.comp b/src/freedreno/vulkan/bvh/copy.comp
-index 3eda0ea5..ccfb7ee6 100644
+index 3eda0ea..ccfb7ee 100644
 --- a/src/freedreno/vulkan/bvh/copy.comp
 +++ b/src/freedreno/vulkan/bvh/copy.comp
 @@ -47,23 +47,25 @@ main(void)
@@ -5880,7 +5936,7 @@ index 3eda0ea5..ccfb7ee6 100644
        }
     }
 diff --git a/src/freedreno/vulkan/bvh/encode.comp b/src/freedreno/vulkan/bvh/encode.comp
-index 95ee2b3b..73846e05 100644
+index 95ee2b3..fff6942 100644
 --- a/src/freedreno/vulkan/bvh/encode.comp
 +++ b/src/freedreno/vulkan/bvh/encode.comp
 @@ -108,7 +108,7 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
@@ -5940,7 +5996,140 @@ index 95ee2b3b..73846e05 100644
     DEREF(dst).type_flags = type_flags;
  }
  
-@@ -346,6 +355,7 @@ main()
+@@ -250,77 +259,74 @@ void
+ encode_internal_node(uint32_t children[8], uint32_t children_offset, uint child_count,
+                      vec3 min_offset, vec3 max_offset, uint32_t bvh_offset)
+ {
+-   REF(tu_internal_node) dst_node = REF(tu_internal_node)(OFFSET(args.output_bvh, SIZEOF(tu_internal_node) * bvh_offset));
+-
+-   DEREF(dst_node).id = children_offset;
++   uint64_t dst_addr = OFFSET(args.output_bvh, SIZEOF(tu_internal_node) * bvh_offset);
+ 
+    u16vec3 base_bfloat = to_bfloat_round_down(min_offset);
+    vec3 base_float = uintBitsToFloat(u32vec3(base_bfloat) << 16);
+-   DEREF(dst_node).bases[0] = base_bfloat.x;
+-   DEREF(dst_node).bases[1] = base_bfloat.y;
+-   DEREF(dst_node).bases[2] = base_bfloat.z;
+ 
+    vec3 children_max = subtract_round_up_approx(max_offset, base_float);
+-
+-   /* The largest child offset will be encoded in 8 bits, including the
+-    * explicit leading 1. We need to downcast to this precision while rounding
+-    * up to catch cases where the exponent is increased by rounding up, then
+-    * extract the exponent. Because children_max is always nonnegative, we can 
+-    * do the downcast with "(floatBitsToUint(children_max) + 0xffff) >> 16",
+-    * and then we further shift to get the rounded exponent.
+-    */
+    u16vec3 exponents = u16vec3((floatBitsToUint(children_max) + 0xffff) >> 23);
+    u8vec3 exponents_u8 = u8vec3(exponents);
+-   DEREF(dst_node).exponents[0] = exponents_u8.x;
+-   DEREF(dst_node).exponents[1] = exponents_u8.y;
+-   DEREF(dst_node).exponents[2] = exponents_u8.z;
+ 
+-   for (uint32_t i = 0; i < child_count; i++) {
+-      uint32_t offset = ir_id_to_offset(children[i]);
++   uint32_t w[16];
++   for (uint32_t k = 0; k < 16; k++)
++      w[k] = 0u;
++   w[0] = children_offset;
++   w[1] = uint32_t(base_bfloat.x) | (uint32_t(base_bfloat.y) << 16);
++   w[2] = uint32_t(base_bfloat.z);
+ 
+-      vk_aabb child_aabb =
+-         DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh, offset)).aabb;
++   for (uint32_t i = 0; i < 8; i++) {
++      uint32_t mlo, mhi;
++      if (i < child_count) {
++         uint32_t offset = ir_id_to_offset(children[i]);
++         vk_aabb child_aabb =
++            DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh, offset)).aabb;
+ 
+-      /* Note: because we subtract from the minimum, we should never have a
+-       * negative value here.
+-       */
+-      vec3 child_min = subtract_round_down_approx(child_aabb.min, base_float);
+-      vec3 child_max = subtract_round_up_approx(child_aabb.max, base_float);
+-      
+-      u16vec3 child_min_exponents = u16vec3(floatBitsToUint(child_min) >> 23);
+-      u16vec3 child_max_exponents = u16vec3(floatBitsToUint(child_max) >> 23);
+-
+-      u16vec3 child_min_shift = u16vec3(16) + exponents - child_min_exponents;
+-      /* Divide the mantissa by 2**child_min_shift, rounding down */
+-      u8vec3 child_min_mantissas =
+-         mix(u8vec3(extract_mantissa(child_min) >> child_min_shift), u8vec3(0),
+-		       greaterThanEqual(child_min_shift, u16vec3(32)));
+-      u16vec3 child_max_shift = u16vec3(16) + exponents - child_max_exponents;
+-      /* Divide the mantissa by 2**child_max_shift, rounding up */
+-      u8vec3 child_max_mantissas =
+-         mix(u8vec3((extract_mantissa(child_max) + ((u32vec3(1u) << u32vec3(child_max_shift)) - 1)) >> child_max_shift),
+-             u8vec3(notEqual(extract_mantissa(child_max), u32vec3(0))),
+-             greaterThanEqual(child_max_shift, u16vec3(32)));
+-
+-      DEREF(dst_node).mantissas[i][0][0] = child_min_mantissas.x;
+-      DEREF(dst_node).mantissas[i][0][1] = child_min_mantissas.y;
+-      DEREF(dst_node).mantissas[i][0][2] = child_min_mantissas.z;
+-      DEREF(dst_node).mantissas[i][1][0] = child_max_mantissas.x;
+-      DEREF(dst_node).mantissas[i][1][1] = child_max_mantissas.y;
+-      DEREF(dst_node).mantissas[i][1][2] = child_max_mantissas.z;
++         vec3 child_min = subtract_round_down_approx(child_aabb.min, base_float);
++         vec3 child_max = subtract_round_up_approx(child_aabb.max, base_float);
++
++         u16vec3 child_min_exponents = u16vec3(floatBitsToUint(child_min) >> 23);
++         u16vec3 child_max_exponents = u16vec3(floatBitsToUint(child_max) >> 23);
++
++         u16vec3 child_min_shift = u16vec3(16) + exponents - child_min_exponents;
++         u8vec3 child_min_mantissas =
++            mix(u8vec3(extract_mantissa(child_min) >> child_min_shift), u8vec3(0),
++                greaterThanEqual(child_min_shift, u16vec3(32)));
++         u16vec3 child_max_shift = u16vec3(16) + exponents - child_max_exponents;
++         u8vec3 child_max_mantissas =
++            mix(u8vec3((extract_mantissa(child_max) + ((u32vec3(1u) << u32vec3(child_max_shift)) - 1)) >> child_max_shift),
++                u8vec3(notEqual(extract_mantissa(child_max), u32vec3(0))),
++                greaterThanEqual(child_max_shift, u16vec3(32)));
++
++         mlo = uint32_t(child_min_mantissas.x) |
++               (uint32_t(child_min_mantissas.y) << 8) |
++               (uint32_t(child_min_mantissas.z) << 16) |
++               (uint32_t(child_max_mantissas.x) << 24);
++         mhi = uint32_t(child_max_mantissas.y) |
++               (uint32_t(child_max_mantissas.z) << 8);
++      } else {
++         mlo = 0x00ffffffu;
++         mhi = 0u;
++      }
++      uint32_t byte_off = 10u + i * 6u;
++      uint32_t wi = byte_off >> 2;
++      if ((byte_off & 3u) == 2u) {
++         w[wi] |= mlo << 16;
++         w[wi + 1u] |= (mlo >> 16) | (mhi << 16);
++      } else {
++         w[wi] |= mlo;
++         w[wi + 1u] |= mhi;
++      }
+    }
+ 
+-   for (uint32_t i = child_count; i < 8; i++) {
+-      DEREF(dst_node).mantissas[i][0][0] = uint8_t(0xff);
+-      DEREF(dst_node).mantissas[i][0][1] = uint8_t(0xff);
+-      DEREF(dst_node).mantissas[i][0][2] = uint8_t(0xff);
+-      DEREF(dst_node).mantissas[i][1][0] = uint8_t(0);
+-      DEREF(dst_node).mantissas[i][1][1] = uint8_t(0);
+-      DEREF(dst_node).mantissas[i][1][2] = uint8_t(0);
+-   }
++   uint32_t tflags = args.geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? (TU_NODE_TYPE_TLAS >> 16) : 0u;
++   w[14] |= (uint32_t(exponents_u8.x) << 16) | (uint32_t(exponents_u8.y) << 24);
++   w[15] = uint32_t(exponents_u8.z) | (uint32_t(child_count) << 8) | (tflags << 16);
+ 
+-   DEREF(dst_node).child_count = uint8_t(child_count);
+-   DEREF(dst_node).type_flags = uint16_t(args.geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? (TU_NODE_TYPE_TLAS >> 16) : 0);
++   DEREF(REF(uvec4)(dst_addr + 0u)) = uvec4(w[0], w[1], w[2], w[3]);
++   DEREF(REF(uvec4)(dst_addr + 16u)) = uvec4(w[4], w[5], w[6], w[7]);
++   DEREF(REF(uvec4)(dst_addr + 32u)) = uvec4(w[8], w[9], w[10], w[11]);
++   DEREF(REF(uvec4)(dst_addr + 48u)) = uvec4(w[12], w[13], w[14], w[15]);
+ }
+ 
+ void
+@@ -346,17 +352,16 @@ main()
     if (is_root_node) {
        DEREF(header).instance_flags =
           (args.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR ? TU_INSTANCE_ALL_AABB : 0) |
@@ -5948,8 +6137,31 @@ index 95ee2b3b..73846e05 100644
           /* These will be removed when processing leaf nodes */
           TU_INSTANCE_ALL_NONOPAQUE | TU_INSTANCE_ALL_OPAQUE;
        DEREF(args.header).dst_node_offset = 1;
+    }
+ 
+    for (;;) {
+-      /* Make changes to the current node's BVH offset value visible. */
+-      memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+-                    gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable | gl_SemanticsMakeVisible);
+-
+-      uint32_t bvh_offset = is_root_node ? 0 : DEREF(src_node).bvh_offset;
++      uint32_t bvh_offset = is_root_node ? 0u : atomicLoad(DEREF(src_node).bvh_offset, gl_ScopeDevice,
++                                                           gl_StorageSemanticsBuffer,
++                                                           gl_SemanticsAcquire | gl_SemanticsMakeVisible);
+       if (bvh_offset == VK_UNKNOWN_BVH_OFFSET)
+          continue;
+ 
+@@ -462,7 +467,7 @@ main()
+ 
+       /* Make changes to the children's BVH offset value available to the other invocations. */
+       memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+-                    gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable | gl_SemanticsMakeVisible);
++                    gl_SemanticsRelease | gl_SemanticsMakeAvailable);
+ 
+       if (found_child_count > 1 || found_child_count == 0)
+          encode_internal_node(children, children_offset, found_child_count, min_offset, max_offset, bvh_offset);
 diff --git a/src/freedreno/vulkan/bvh/header.comp b/src/freedreno/vulkan/bvh/header.comp
-index 4f0275dc..8a1682c5 100644
+index 4f0275d..8a1682c 100644
 --- a/src/freedreno/vulkan/bvh/header.comp
 +++ b/src/freedreno/vulkan/bvh/header.comp
 @@ -39,7 +39,8 @@ main(void)
@@ -5963,7 +6175,7 @@ index 4f0275dc..8a1682c5 100644
     uint32_t size = serialization_size - SIZEOF(vk_accel_struct_serialization_header) -
                     SIZEOF(uint64_t) * args.instance_count;
 diff --git a/src/freedreno/vulkan/bvh/meson.build b/src/freedreno/vulkan/bvh/meson.build
-index aad950de..90355f22 100644
+index aad950d..90355f2 100644
 --- a/src/freedreno/vulkan/bvh/meson.build
 +++ b/src/freedreno/vulkan/bvh/meson.build
 @@ -25,6 +25,16 @@ bvh_shaders = [
@@ -6007,7 +6219,7 @@ index aad950de..90355f22 100644
  tu_bvh_include_dir = dir_source_root + '/src/freedreno/vulkan/bvh'
 diff --git a/src/freedreno/vulkan/bvh/omm_build.comp b/src/freedreno/vulkan/bvh/omm_build.comp
 new file mode 100644
-index 00000000..629f4d71
+index 0000000..629f4d7
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/omm_build.comp
 @@ -0,0 +1,76 @@
@@ -6089,7 +6301,7 @@ index 00000000..629f4d71
 +}
 diff --git a/src/freedreno/vulkan/bvh/omm_header.comp b/src/freedreno/vulkan/bvh/omm_header.comp
 new file mode 100644
-index 00000000..173f12b6
+index 0000000..173f12b
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/omm_header.comp
 @@ -0,0 +1,38 @@
@@ -6133,7 +6345,7 @@ index 00000000..173f12b6
 +}
 diff --git a/src/freedreno/vulkan/bvh/omm_patch_leaves.comp b/src/freedreno/vulkan/bvh/omm_patch_leaves.comp
 new file mode 100644
-index 00000000..4fd496f8
+index 0000000..4fd496f
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/omm_patch_leaves.comp
 @@ -0,0 +1,65 @@
@@ -6204,7 +6416,7 @@ index 00000000..4fd496f8
 +}
 diff --git a/src/freedreno/vulkan/bvh/tlas_refit.comp b/src/freedreno/vulkan/bvh/tlas_refit.comp
 new file mode 100644
-index 00000000..9a3944c3
+index 0000000..9a3944c
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/tlas_refit.comp
 @@ -0,0 +1,265 @@
@@ -6474,7 +6686,7 @@ index 00000000..9a3944c3
 +   }
 +}
 diff --git a/src/freedreno/vulkan/bvh/tu_bvh_defines.h b/src/freedreno/vulkan/bvh/tu_bvh_defines.h
-index b6296074..8ffc14e0 100644
+index b629607..8ffc14e 100644
 --- a/src/freedreno/vulkan/bvh/tu_bvh_defines.h
 +++ b/src/freedreno/vulkan/bvh/tu_bvh_defines.h
 @@ -87,6 +87,30 @@ struct tu_accel_struct_header {
@@ -6627,7 +6839,7 @@ index b6296074..8ffc14e0 100644
  
  struct header_args {
 diff --git a/src/freedreno/vulkan/meson.build b/src/freedreno/vulkan/meson.build
-index 2b5eafea..c5559576 100644
+index 2b5eafe..c555957 100644
 --- a/src/freedreno/vulkan/meson.build
 +++ b/src/freedreno/vulkan/meson.build
 @@ -43,6 +43,7 @@ libtu_files = files(
@@ -6698,7 +6910,7 @@ index 2b5eafea..c5559576 100644
    input : [vk_icd_gen, vk_api_xml],
 diff --git a/src/freedreno/vulkan/prism/meson.build b/src/freedreno/vulkan/prism/meson.build
 new file mode 100644
-index 00000000..4f0b16f8
+index 0000000..4f0b16f
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/meson.build
 @@ -0,0 +1,35 @@
@@ -6739,7 +6951,7 @@ index 00000000..4f0b16f8
 +endforeach
 diff --git a/src/freedreno/vulkan/prism/prism_conv.comp b/src/freedreno/vulkan/prism/prism_conv.comp
 new file mode 100644
-index 00000000..7a2fc69c
+index 0000000..7a2fc69
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_conv.comp
 @@ -0,0 +1,250 @@
@@ -6995,7 +7207,7 @@ index 00000000..7a2fc69c
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_defines.h b/src/freedreno/vulkan/prism/prism_defines.h
 new file mode 100644
-index 00000000..499c259a
+index 0000000..499c259
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_defines.h
 @@ -0,0 +1,107 @@
@@ -7108,7 +7320,7 @@ index 00000000..499c259a
 +#endif /* TU_PRISM_DEFINES_H */
 diff --git a/src/freedreno/vulkan/prism/prism_fg_dilate.comp b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
 new file mode 100644
-index 00000000..f62ce506
+index 0000000..f62ce50
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
 @@ -0,0 +1,142 @@
@@ -7256,7 +7468,7 @@ index 00000000..f62ce506
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_inpaint.comp b/src/freedreno/vulkan/prism/prism_fg_inpaint.comp
 new file mode 100644
-index 00000000..55901337
+index 0000000..5590133
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_inpaint.comp
 @@ -0,0 +1,72 @@
@@ -7334,7 +7546,7 @@ index 00000000..55901337
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp b/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp
 new file mode 100644
-index 00000000..1fbc0415
+index 0000000..1fbc041
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp
 @@ -0,0 +1,82 @@
@@ -7422,7 +7634,7 @@ index 00000000..1fbc0415
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_warp.comp b/src/freedreno/vulkan/prism/prism_fg_warp.comp
 new file mode 100644
-index 00000000..711eb00a
+index 0000000..711eb00
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_warp.comp
 @@ -0,0 +1,249 @@
@@ -7677,7 +7889,7 @@ index 00000000..711eb00a
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_flow.comp b/src/freedreno/vulkan/prism/prism_flow.comp
 new file mode 100644
-index 00000000..1055af2a
+index 0000000..1055af2
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_flow.comp
 @@ -0,0 +1,211 @@
@@ -7894,7 +8106,7 @@ index 00000000..1055af2a
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_flow_smooth.comp b/src/freedreno/vulkan/prism/prism_flow_smooth.comp
 new file mode 100644
-index 00000000..04b2d71e
+index 0000000..04b2d71
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_flow_smooth.comp
 @@ -0,0 +1,112 @@
@@ -8012,7 +8224,7 @@ index 00000000..04b2d71e
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_luma.comp b/src/freedreno/vulkan/prism/prism_luma.comp
 new file mode 100644
-index 00000000..c43d15df
+index 0000000..c43d15d
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_luma.comp
 @@ -0,0 +1,28 @@
@@ -8046,7 +8258,7 @@ index 00000000..c43d15df
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_luma_ds.comp b/src/freedreno/vulkan/prism/prism_luma_ds.comp
 new file mode 100644
-index 00000000..68d26f5f
+index 0000000..68d26f5
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_luma_ds.comp
 @@ -0,0 +1,33 @@
@@ -8085,7 +8297,7 @@ index 00000000..68d26f5f
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_nn_in.comp b/src/freedreno/vulkan/prism/prism_nn_in.comp
 new file mode 100644
-index 00000000..52007097
+index 0000000..5200709
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_nn_in.comp
 @@ -0,0 +1,29 @@
@@ -8120,7 +8332,7 @@ index 00000000..52007097
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_scd.comp b/src/freedreno/vulkan/prism/prism_scd.comp
 new file mode 100644
-index 00000000..4c8d83b7
+index 0000000..4c8d83b
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_scd.comp
 @@ -0,0 +1,92 @@
@@ -8218,7 +8430,7 @@ index 00000000..4c8d83b7
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_tsr_sr.comp b/src/freedreno/vulkan/prism/prism_tsr_sr.comp
 new file mode 100644
-index 00000000..1a4b8650
+index 0000000..1a4b865
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_tsr_sr.comp
 @@ -0,0 +1,304 @@
@@ -8527,7 +8739,7 @@ index 00000000..1a4b8650
 +    imageStore(u_dstColor, ivec2(px), vec4(sharpCol, 1.0));
 +}
 diff --git a/src/freedreno/vulkan/tu_acceleration_structure.cc b/src/freedreno/vulkan/tu_acceleration_structure.cc
-index b139384a..660ae921 100644
+index b139384..660ae92 100644
 --- a/src/freedreno/vulkan/tu_acceleration_structure.cc
 +++ b/src/freedreno/vulkan/tu_acceleration_structure.cc
 @@ -36,6 +36,14 @@ static const uint32_t encode_spv[] = {
@@ -9206,7 +9418,7 @@ index b139384a..660ae921 100644
     fprintf(stderr, "\tgeometry ID: %d\n", node->geometry_id);
     bool aabb = node->type_flags & TU_NODE_TYPE_AABB;
 diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autotune.cc
-index ce8927f3..244b1ed3 100644
+index ce8927f..244b1ed 100644
 --- a/src/freedreno/vulkan/tu_autotune.cc
 +++ b/src/freedreno/vulkan/tu_autotune.cc
 @@ -267,7 +267,12 @@ tu_autotune::get_env_config()
@@ -9224,7 +9436,7 @@ index ce8927f3..244b1ed3 100644
        std::string_view algo_strv;
  
 diff --git a/src/freedreno/vulkan/tu_buffer.cc b/src/freedreno/vulkan/tu_buffer.cc
-index 1ff45db2..2f646c52 100644
+index 1ff45db..2f646c5 100644
 --- a/src/freedreno/vulkan/tu_buffer.cc
 +++ b/src/freedreno/vulkan/tu_buffer.cc
 @@ -208,7 +208,8 @@ tu_BindBufferMemory2(VkDevice device,
@@ -9238,7 +9450,7 @@ index 1ff45db2..2f646c52 100644
  #ifdef HAVE_PERFETTO
           tu_perfetto_log_bind_buffer(dev, buffer);
 diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
-index 129ef9b4..83275bf8 100644
+index 129ef9b..83275bf 100644
 --- a/src/freedreno/vulkan/tu_clear_blit.cc
 +++ b/src/freedreno/vulkan/tu_clear_blit.cc
 @@ -2214,8 +2214,8 @@ buffer_row_coords(const struct blit_ops *ops, struct tu_cmd_buffer *cmd, struct
@@ -10240,7 +10452,7 @@ index 129ef9b4..83275bf8 100644
        }
     }
 diff --git a/src/freedreno/vulkan/tu_clear_blit.h b/src/freedreno/vulkan/tu_clear_blit.h
-index feffa542..de915644 100644
+index feffa54..de91564 100644
 --- a/src/freedreno/vulkan/tu_clear_blit.h
 +++ b/src/freedreno/vulkan/tu_clear_blit.h
 @@ -14,10 +14,13 @@
@@ -10280,7 +10492,7 @@ index feffa542..de915644 100644
  void
  tu_choose_gmem_layout(struct tu_cmd_buffer *cmd);
 diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
-index 9a5ce50d..6d09bd43 100644
+index 9a5ce50..6d09bd4 100644
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
 @@ -12,12 +12,16 @@
@@ -15302,7 +15514,7 @@ index 9a5ce50d..6d09bd43 100644
 +}
 +TU_GENX(tu_dgc_cs_wge_cntl_val);
 diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
-index 521ef52c..54d21574 100644
+index 521ef52..54d2157 100644
 --- a/src/freedreno/vulkan/tu_cmd_buffer.h
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.h
 @@ -59,6 +59,8 @@ struct tu_descriptor_state
@@ -15577,7 +15789,7 @@ index 521ef52c..54d21574 100644
 +
  #endif /* TU_CMD_BUFFER_H */
 diff --git a/src/freedreno/vulkan/tu_common.h b/src/freedreno/vulkan/tu_common.h
-index 16a58e3a..8174eb97 100644
+index 16a58e3..8174eb9 100644
 --- a/src/freedreno/vulkan/tu_common.h
 +++ b/src/freedreno/vulkan/tu_common.h
 @@ -99,6 +99,7 @@
@@ -15605,7 +15817,7 @@ index 16a58e3a..8174eb97 100644
  #define TU_TEXEL_BUFFER_MAX_WIDTH (1u << 14)
  #define TU_TEXEL_BUFFER_MAX_HEIGHT (1u << 14)
 diff --git a/src/freedreno/vulkan/tu_descriptor_set.cc b/src/freedreno/vulkan/tu_descriptor_set.cc
-index 83aceee8..88a1dd23 100644
+index 83aceee..88a1dd2 100644
 --- a/src/freedreno/vulkan/tu_descriptor_set.cc
 +++ b/src/freedreno/vulkan/tu_descriptor_set.cc
 @@ -1925,3 +1925,124 @@ tu_UpdateDescriptorSetWithTemplate(
@@ -15734,7 +15946,7 @@ index 83aceee8..88a1dd23 100644
 +}
 +TU_GENX(tu_WriteResourceDescriptorsEXT);
 diff --git a/src/freedreno/vulkan/tu_descriptor_set.h b/src/freedreno/vulkan/tu_descriptor_set.h
-index c1d87946..02fbe8b3 100644
+index c1d8794..02fbe8b 100644
 --- a/src/freedreno/vulkan/tu_descriptor_set.h
 +++ b/src/freedreno/vulkan/tu_descriptor_set.h
 @@ -20,6 +20,11 @@
@@ -15750,7 +15962,7 @@ index c1d87946..02fbe8b3 100644
   * large numbers of descriptors (at least 2^16). This limit is based on
   * CP_LOAD_STATE6, which has a 28-bit field for the DWORD offset, so that
 diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
-index d735338c..54bffa60 100644
+index d735338..54bffa6 100644
 --- a/src/freedreno/vulkan/tu_device.cc
 +++ b/src/freedreno/vulkan/tu_device.cc
 @@ -1,7 +1,8 @@
@@ -17452,7 +17664,7 @@ index d735338c..54bffa60 100644
 +   return vk_outarray_status(&out);
 +}
 diff --git a/src/freedreno/vulkan/tu_device.h b/src/freedreno/vulkan/tu_device.h
-index 0ef3a06d..e190a368 100644
+index 0ef3a06..e190a36 100644
 --- a/src/freedreno/vulkan/tu_device.h
 +++ b/src/freedreno/vulkan/tu_device.h
 @@ -27,6 +27,7 @@
@@ -17585,7 +17797,7 @@ index 0ef3a06d..e190a368 100644
     const struct tu_image_view *attachments[0];
 diff --git a/src/freedreno/vulkan/tu_dgc.cc b/src/freedreno/vulkan/tu_dgc.cc
 new file mode 100644
-index 00000000..9c7b1e9c
+index 0000000..9c7b1e9
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_dgc.cc
 @@ -0,0 +1,2289 @@
@@ -19879,7 +20091,7 @@ index 00000000..9c7b1e9c
 +}
 +TU_GENX(tu_CmdExecuteGeneratedCommandsEXT);
 diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
-index 4417f8b3..e23feb6d 100644
+index 4417f8b..e23feb6 100644
 --- a/src/freedreno/vulkan/tu_formats.cc
 +++ b/src/freedreno/vulkan/tu_formats.cc
 @@ -145,8 +145,9 @@ tu_physical_device_get_format_properties(
@@ -20114,7 +20326,7 @@ index 4417f8b3..e23feb6d 100644
                         physical_device->info->props.has_z24uint_s8uint);
  
 diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
-index ac092eb6..30f58a88 100644
+index ac092eb..30f58a8 100644
 --- a/src/freedreno/vulkan/tu_image.cc
 +++ b/src/freedreno/vulkan/tu_image.cc
 @@ -260,6 +260,10 @@ tu_image_view_init(struct tu_device *device,
@@ -20488,7 +20700,7 @@ index ac092eb6..30f58a88 100644
           }
        }
 diff --git a/src/freedreno/vulkan/tu_knl.cc b/src/freedreno/vulkan/tu_knl.cc
-index e2b0a14e..b1b4111d 100644
+index e2b0a14..b1b4111 100644
 --- a/src/freedreno/vulkan/tu_knl.cc
 +++ b/src/freedreno/vulkan/tu_knl.cc
 @@ -118,9 +118,41 @@ tu_bo_init_dmabuf(struct tu_device *dev,
@@ -20547,7 +20759,7 @@ index e2b0a14e..b1b4111d 100644
  }
  
 diff --git a/src/freedreno/vulkan/tu_knl.h b/src/freedreno/vulkan/tu_knl.h
-index 99049cb8..417c9a1b 100644
+index 99049cb..417c9a1 100644
 --- a/src/freedreno/vulkan/tu_knl.h
 +++ b/src/freedreno/vulkan/tu_knl.h
 @@ -63,6 +63,7 @@ struct tu_bo {
@@ -20587,7 +20799,7 @@ index 99049cb8..417c9a1b 100644
  tu_bo_export_dmabuf(struct tu_device *dev, struct tu_bo *bo);
  
 diff --git a/src/freedreno/vulkan/tu_knl_drm_msm.cc b/src/freedreno/vulkan/tu_knl_drm_msm.cc
-index 2a588877..a78bcf15 100644
+index 2a58887..a78bcf1 100644
 --- a/src/freedreno/vulkan/tu_knl_drm_msm.cc
 +++ b/src/freedreno/vulkan/tu_knl_drm_msm.cc
 @@ -144,8 +144,10 @@ msm_device_check_status(struct tu_device *device)
@@ -20693,7 +20905,7 @@ index 2a588877..a78bcf15 100644
     tu_drm_set_debuginfo(fd);
  
 diff --git a/src/freedreno/vulkan/tu_lrz.cc b/src/freedreno/vulkan/tu_lrz.cc
-index ca0298a3..bbdc0fdb 100644
+index ca0298a..bbdc0fd 100644
 --- a/src/freedreno/vulkan/tu_lrz.cc
 +++ b/src/freedreno/vulkan/tu_lrz.cc
 @@ -1380,7 +1380,10 @@ tu6_calculate_lrz_state(struct tu_cmd_buffer *cmd,
@@ -20710,7 +20922,7 @@ index ca0298a3..bbdc0fdb 100644
     }
 diff --git a/src/freedreno/vulkan/tu_nir_lower_barycentric.cc b/src/freedreno/vulkan/tu_nir_lower_barycentric.cc
 new file mode 100644
-index 00000000..295f9555
+index 0000000..295f955
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_nir_lower_barycentric.cc
 @@ -0,0 +1,1089 @@
@@ -21805,7 +22017,7 @@ index 00000000..295f9555
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_cooperative_matrix.cc b/src/freedreno/vulkan/tu_nir_lower_cooperative_matrix.cc
 new file mode 100644
-index 00000000..96348207
+index 0000000..9634820
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_nir_lower_cooperative_matrix.cc
 @@ -0,0 +1,507 @@
@@ -22318,7 +22530,7 @@ index 00000000..96348207
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_mesh.cc b/src/freedreno/vulkan/tu_nir_lower_mesh.cc
 new file mode 100755
-index 00000000..93ae2e29
+index 0000000..93ae2e2
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_nir_lower_mesh.cc
 @@ -0,0 +1,1309 @@
@@ -23632,7 +23844,7 @@ index 00000000..93ae2e29
 +   return false;
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_ray_query.cc b/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
-index d03a9670..829e27a1 100644
+index d03a967..596683c 100644
 --- a/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
 +++ b/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
 @@ -21,6 +21,7 @@ enum rq_intersection_var_index {
@@ -23665,7 +23877,7 @@ index d03a9670..829e27a1 100644
  
  #define MAX_STACK_DEPTH 8
 +#define MAX_STACK_DEPTH_LDS 6
-+#define MAX_STACK_DEPTH_RT 4
++#define MAX_STACK_DEPTH_RT 8
  
  static const glsl_type *
 -get_rq_type(void)
@@ -24722,6 +24934,15 @@ index d03a9670..829e27a1 100644
                    new_watermark = nir_imax(b, rq_load(b, rq,
                                                        stack_low_watermark),
                                             new_watermark);
+@@ -934,7 +1614,7 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
+                                0x7);
+ 
+                nir_def *next =
+-                  nir_bcsel(b, nir_ieq_imm(b, diff, 8 + 2),
++                  nir_bcsel(b, nir_uge_imm(b, diff, 8 + 2),
+                             nir_imm_int(b, VK_BVH_INVALID_NODE),
+                             nir_iadd(b, next_offset, intersection_id));
+                rq_store(b, rq, current_node, next, 0x1);
 @@ -951,7 +1631,8 @@ build_ray_traversal(nir_builder *b, nir_deref_instr *rq,
  }
  
@@ -25781,7 +26002,7 @@ index d03a9670..829e27a1 100644
  
     if (progress)
 diff --git a/src/freedreno/vulkan/tu_pass.cc b/src/freedreno/vulkan/tu_pass.cc
-index 847f7d93..fce71b87 100644
+index 847f7d9..fce71b8 100644
 --- a/src/freedreno/vulkan/tu_pass.cc
 +++ b/src/freedreno/vulkan/tu_pass.cc
 @@ -934,6 +934,54 @@ tu_render_pass_gmem_config(struct tu_render_pass *pass,
@@ -26214,7 +26435,7 @@ index 847f7d93..fce71b87 100644
  tu_GetRenderAreaGranularity(VkDevice _device,
                              VkRenderPass renderPass,
 diff --git a/src/freedreno/vulkan/tu_pass.h b/src/freedreno/vulkan/tu_pass.h
-index dceebd5a..96d30f5f 100644
+index dceebd5..96d30f5 100644
 --- a/src/freedreno/vulkan/tu_pass.h
 +++ b/src/freedreno/vulkan/tu_pass.h
 @@ -45,6 +45,8 @@ struct tu_subpass_attachment
@@ -26244,7 +26465,7 @@ index dceebd5a..96d30f5f 100644
     uint32_t min_cpp;
     uint64_t autotune_hash;
 diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
-index 7ddec136..c2c5cb65 100644
+index 7ddec13..c2c5cb6 100644
 --- a/src/freedreno/vulkan/tu_pipeline.cc
 +++ b/src/freedreno/vulkan/tu_pipeline.cc
 @@ -18,6 +18,7 @@
@@ -27934,7 +28155,7 @@ index 7ddec136..c2c5cb65 100644
 +   return VK_SUCCESS;
 +}
 diff --git a/src/freedreno/vulkan/tu_pipeline.h b/src/freedreno/vulkan/tu_pipeline.h
-index f9b4c7c0..9f8a3aaa 100644
+index f9b4c7c..9f8a3aa 100644
 --- a/src/freedreno/vulkan/tu_pipeline.h
 +++ b/src/freedreno/vulkan/tu_pipeline.h
 @@ -70,7 +70,7 @@ struct tu_nir_shaders
@@ -28096,7 +28317,7 @@ index f9b4c7c0..9f8a3aaa 100644
                            struct vk_multiview_state *mv,
 diff --git a/src/freedreno/vulkan/tu_pipeline_rt.cc b/src/freedreno/vulkan/tu_pipeline_rt.cc
 new file mode 100644
-index 00000000..8e3316ce
+index 0000000..8e3316c
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_pipeline_rt.cc
 @@ -0,0 +1,2815 @@
@@ -30917,7 +31138,7 @@ index 00000000..8e3316ce
 +TU_GENX(tu_CmdTraceRaysIndirect2KHR);
 diff --git a/src/freedreno/vulkan/tu_prism.cc b/src/freedreno/vulkan/tu_prism.cc
 new file mode 100644
-index 00000000..fa6c2101
+index 0000000..fa6c210
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.cc
 @@ -0,0 +1,3415 @@
@@ -34338,7 +34559,7 @@ index 00000000..fa6c2101
 +}
 diff --git a/src/freedreno/vulkan/tu_prism.h b/src/freedreno/vulkan/tu_prism.h
 new file mode 100644
-index 00000000..782dc394
+index 0000000..782dc39
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.h
 @@ -0,0 +1,141 @@
@@ -34484,7 +34705,7 @@ index 00000000..782dc394
 +
 +#endif /* TU_PRISM_H */
 diff --git a/src/freedreno/vulkan/tu_query_pool.cc b/src/freedreno/vulkan/tu_query_pool.cc
-index a982a577..8a9f1676 100644
+index a982a57..8a9f167 100644
 --- a/src/freedreno/vulkan/tu_query_pool.cc
 +++ b/src/freedreno/vulkan/tu_query_pool.cc
 @@ -37,7 +37,8 @@
@@ -34825,7 +35046,7 @@ index a982a577..8a9f1676 100644
     for (uint32_t i = 0; i < accelerationStructureCount; ++i) {
        uint32_t query = i + firstQuery;
 diff --git a/src/freedreno/vulkan/tu_sampler.cc b/src/freedreno/vulkan/tu_sampler.cc
-index 2743773d..7935849f 100644
+index 2743773..7935849 100644
 --- a/src/freedreno/vulkan/tu_sampler.cc
 +++ b/src/freedreno/vulkan/tu_sampler.cc
 @@ -9,84 +9,61 @@
@@ -35194,7 +35415,7 @@ index 2743773d..7935849f 100644
 +   mtx_unlock(&device->mutex);
 +}
 diff --git a/src/freedreno/vulkan/tu_sampler.h b/src/freedreno/vulkan/tu_sampler.h
-index c69e1144..ade2f077 100644
+index c69e114..ade2f07 100644
 --- a/src/freedreno/vulkan/tu_sampler.h
 +++ b/src/freedreno/vulkan/tu_sampler.h
 @@ -20,6 +20,12 @@ struct tu_sampler {
@@ -35211,7 +35432,7 @@ index c69e1144..ade2f077 100644
                                 VK_OBJECT_TYPE_SAMPLER)
  
 diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
-index c383d49f..1e0b7f67 100644
+index c383d49..1e0b7f6 100644
 --- a/src/freedreno/vulkan/tu_shader.cc
 +++ b/src/freedreno/vulkan/tu_shader.cc
 @@ -7,11 +7,16 @@
@@ -37531,7 +37752,7 @@ index c383d49f..1e0b7f67 100644
        ralloc_free(const_cast<struct ir3_shader_variant *>(shader->variant));
     if (shader->safe_const_variant)
 diff --git a/src/freedreno/vulkan/tu_shader.h b/src/freedreno/vulkan/tu_shader.h
-index 168dba68..4c71f800 100644
+index 168dba6..4c71f80 100644
 --- a/src/freedreno/vulkan/tu_shader.h
 +++ b/src/freedreno/vulkan/tu_shader.h
 @@ -12,6 +12,8 @@
@@ -37832,7 +38053,7 @@ index 168dba68..4c71f800 100644
  tu_lower_nir(struct tu_device *dev,
               nir_shader *nir,
 diff --git a/src/freedreno/vulkan/tu_util.cc b/src/freedreno/vulkan/tu_util.cc
-index aa11946d..a6049e2c 100644
+index aa11946..a6049e2 100644
 --- a/src/freedreno/vulkan/tu_util.cc
 +++ b/src/freedreno/vulkan/tu_util.cc
 @@ -542,6 +542,29 @@ tu_framebuffer_init_tiling_config(struct tu_framebuffer *fb,
@@ -37866,7 +38087,7 @@ index aa11946d..a6049e2c 100644
  }
  
 diff --git a/src/freedreno/vulkan/tu_util.h b/src/freedreno/vulkan/tu_util.h
-index c212db40..58c61cf4 100644
+index c212db4..58c61cf 100644
 --- a/src/freedreno/vulkan/tu_util.h
 +++ b/src/freedreno/vulkan/tu_util.h
 @@ -147,7 +147,7 @@ tu_framebuffer_get_tiling_config(struct tu_framebuffer *fb,
@@ -37909,7 +38130,7 @@ index c212db40..58c61cf4 100644
  
  static inline enum a3xx_rop_code
 diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
-index 6ed0fa04..90dcf9f3 100644
+index 6ed0fa0..90dcf9f 100644
 --- a/src/gallium/drivers/freedreno/freedreno_screen.c
 +++ b/src/gallium/drivers/freedreno/freedreno_screen.c
 @@ -383,6 +383,7 @@ fd_init_compute_caps(struct fd_screen *screen)
@@ -37921,7 +38142,7 @@ index 6ed0fa04..90dcf9f3 100644
     caps->max_mem_alloc_size = caps->max_global_size;
  
 diff --git a/src/gallium/frontends/rusticl/api/device.rs b/src/gallium/frontends/rusticl/api/device.rs
-index dee5c132..c65e6428 100644
+index dee5c13..c65e642 100644
 --- a/src/gallium/frontends/rusticl/api/device.rs
 +++ b/src/gallium/frontends/rusticl/api/device.rs
 @@ -192,8 +192,9 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
@@ -37937,7 +38158,7 @@ index dee5c132..c65e6428 100644
                  dev.screen().device_luid().unwrap_or_default(),
              ),
 diff --git a/src/gallium/frontends/rusticl/core/device.rs b/src/gallium/frontends/rusticl/core/device.rs
-index 844444bd..a6ebf1fe 100644
+index 844444b..a6ebf1f 100644
 --- a/src/gallium/frontends/rusticl/core/device.rs
 +++ b/src/gallium/frontends/rusticl/core/device.rs
 @@ -39,6 +39,7 @@ use std::ops::Deref;
@@ -38005,7 +38226,7 @@ index 844444bd..a6ebf1fe 100644
          #[cfg(not(test))]
          let mut devs: Vec<_> = load_screens().filter_map(Device::new).collect();
 diff --git a/src/gallium/frontends/rusticl/core/kernel.rs b/src/gallium/frontends/rusticl/core/kernel.rs
-index c7bc48c5..7df67cb4 100644
+index c7bc48c..7df67cb 100644
 --- a/src/gallium/frontends/rusticl/core/kernel.rs
 +++ b/src/gallium/frontends/rusticl/core/kernel.rs
 @@ -1062,10 +1062,6 @@ fn compile_nir_variant(
@@ -38060,7 +38281,7 @@ index c7bc48c5..7df67cb4 100644
       * other things we depend on
       */
 diff --git a/src/gallium/frontends/rusticl/mesa/compiler/nir.rs b/src/gallium/frontends/rusticl/mesa/compiler/nir.rs
-index cfec091f..2e7635c8 100644
+index cfec091..2e7635c 100644
 --- a/src/gallium/frontends/rusticl/mesa/compiler/nir.rs
 +++ b/src/gallium/frontends/rusticl/mesa/compiler/nir.rs
 @@ -503,6 +503,10 @@ impl NirShader {
@@ -38075,7 +38296,7 @@ index cfec091f..2e7635c8 100644
  
  impl Clone for NirShader {
 diff --git a/src/gallium/frontends/rusticl/meson.build b/src/gallium/frontends/rusticl/meson.build
-index bfd39c49..221fd659 100644
+index bfd39c4..221fd65 100644
 --- a/src/gallium/frontends/rusticl/meson.build
 +++ b/src/gallium/frontends/rusticl/meson.build
 @@ -352,17 +352,39 @@ rusticl_mesa_bindings = rust.bindgen(
@@ -38136,7 +38357,7 @@ index bfd39c49..221fd659 100644
    ],
    dependencies: [
 diff --git a/src/gallium/frontends/rusticl/rusticl_nir.c b/src/gallium/frontends/rusticl/rusticl_nir.c
-index 66b3ed8f..2393b72a 100644
+index 66b3ed8..2393b72 100644
 --- a/src/gallium/frontends/rusticl/rusticl_nir.c
 +++ b/src/gallium/frontends/rusticl/rusticl_nir.c
 @@ -269,3 +269,206 @@ bool rusticl_fix_libclc(nir_shader *shader)
@@ -38347,7 +38568,7 @@ index 66b3ed8f..2393b72a 100644
 +    return progress;
 +}
 diff --git a/src/gallium/frontends/rusticl/rusticl_nir.h b/src/gallium/frontends/rusticl/rusticl_nir.h
-index 614a164b..a0e0351f 100644
+index 614a164..a0e0351 100644
 --- a/src/gallium/frontends/rusticl/rusticl_nir.h
 +++ b/src/gallium/frontends/rusticl/rusticl_nir.h
 @@ -22,3 +22,6 @@ bool rusticl_lower_intrinsics(nir_shader *nir, struct rusticl_lower_state *state
@@ -38358,7 +38579,7 @@ index 614a164b..a0e0351f 100644
 +bool rusticl_uses_float64(nir_shader *nir);
 +bool rusticl_lower_doubles(nir_shader *nir, const nir_shader *softfp64);
 diff --git a/src/gallium/include/pipe/p_defines.h b/src/gallium/include/pipe/p_defines.h
-index 36179bb0..3b6bd4e9 100644
+index 36179bb..3b6bd4e 100644
 --- a/src/gallium/include/pipe/p_defines.h
 +++ b/src/gallium/include/pipe/p_defines.h
 @@ -856,6 +856,7 @@ struct pipe_compute_caps {
@@ -38370,7 +38591,7 @@ index 36179bb0..3b6bd4e9 100644
  
  struct pipe_mesh_caps {
 diff --git a/src/vulkan/registry/vk.xml b/src/vulkan/registry/vk.xml
-index dafb6603..84c32817 100644
+index dafb660..84c3281 100644
 --- a/src/vulkan/registry/vk.xml
 +++ b/src/vulkan/registry/vk.xml
 @@ -88,6 +88,7 @@ branch of the member gitlab server.
@@ -38400,8 +38621,102 @@ index dafb6603..84c32817 100644
      </extensions>
      <formats>
          <format name="VK_FORMAT_R4G4_UNORM_PACK8" class="8-bit" blockSize="1" texelsPerBlock="1" packed="8">
+diff --git a/src/vulkan/runtime/bvh/leaf.h b/src/vulkan/runtime/bvh/leaf.h
+index 5d39f55..1765c38 100644
+--- a/src/vulkan/runtime/bvh/leaf.h
++++ b/src/vulkan/runtime/bvh/leaf.h
+@@ -257,15 +257,22 @@ main(void)
+    DEREF(INDEX(uint32_t, args.ids, primitive_id)) = id;
+ 
+    uvec4 ballot = subgroupBallot(is_active);
+-   if (subgroupElect())
+-      atomicAdd(DEREF(args.header).active_leaf_count, subgroupBallotBitCount(ballot));
+-
+-   if (is_active) {
+-      atomicMin(DEREF(args.header).min_bounds[0], to_emulated_float(bounds.min.x));
+-      atomicMin(DEREF(args.header).min_bounds[1], to_emulated_float(bounds.min.y));
+-      atomicMin(DEREF(args.header).min_bounds[2], to_emulated_float(bounds.min.z));
+-      atomicMax(DEREF(args.header).max_bounds[0], to_emulated_float(bounds.max.x));
+-      atomicMax(DEREF(args.header).max_bounds[1], to_emulated_float(bounds.max.y));
+-      atomicMax(DEREF(args.header).max_bounds[2], to_emulated_float(bounds.max.z));
++   uint32_t active_cnt = subgroupBallotBitCount(ballot);
++
++   int32_t minx = subgroupMin(is_active ? to_emulated_float(bounds.min.x) : 0x7fffffff);
++   int32_t miny = subgroupMin(is_active ? to_emulated_float(bounds.min.y) : 0x7fffffff);
++   int32_t minz = subgroupMin(is_active ? to_emulated_float(bounds.min.z) : 0x7fffffff);
++   int32_t maxx = subgroupMax(is_active ? to_emulated_float(bounds.max.x) : int32_t(0x80000000u));
++   int32_t maxy = subgroupMax(is_active ? to_emulated_float(bounds.max.y) : int32_t(0x80000000u));
++   int32_t maxz = subgroupMax(is_active ? to_emulated_float(bounds.max.z) : int32_t(0x80000000u));
++
++   if (active_cnt != 0u && subgroupElect()) {
++      atomicAdd(DEREF(args.header).active_leaf_count, active_cnt);
++      atomicMin(DEREF(args.header).min_bounds[0], minx);
++      atomicMin(DEREF(args.header).min_bounds[1], miny);
++      atomicMin(DEREF(args.header).min_bounds[2], minz);
++      atomicMax(DEREF(args.header).max_bounds[0], maxx);
++      atomicMax(DEREF(args.header).max_bounds[1], maxy);
++      atomicMax(DEREF(args.header).max_bounds[2], maxz);
+    }
+ }
+diff --git a/src/vulkan/runtime/bvh/morton_sort.comp b/src/vulkan/runtime/bvh/morton_sort.comp
+index 0db8fef..4990dfd 100644
+--- a/src/vulkan/runtime/bvh/morton_sort.comp
++++ b/src/vulkan/runtime/bvh/morton_sort.comp
+@@ -116,10 +116,10 @@ compare_key64_gt(key64_id_pair a, key64_id_pair b)
+ }
+ 
+ key64_id_pair
+-shuffle_key64(key64_id_pair val, uint lane)
++shuffle_key64_xor(key64_id_pair val, uint mask)
+ {
+-   return key64_id_pair(subgroupShuffle(val.id, lane), subgroupShuffle(val.key_lo, lane),
+-                        subgroupShuffle(val.key_hi, lane));
++   return key64_id_pair(subgroupShuffleXor(val.id, mask), subgroupShuffleXor(val.key_lo, mask),
++                        subgroupShuffleXor(val.key_hi, mask));
+ }
+ 
+ bool
+@@ -135,9 +135,9 @@ compare_key32_gt(key32_id_pair a, key32_id_pair b)
+ }
+ 
+ key32_id_pair
+-shuffle_key32(key32_id_pair val, uint lane)
++shuffle_key32_xor(key32_id_pair val, uint mask)
+ {
+-   return key32_id_pair(subgroupShuffle(val.id, lane), subgroupShuffle(val.key, lane));
++   return key32_id_pair(subgroupShuffleXor(val.id, mask), subgroupShuffleXor(val.key, mask));
+ }
+ 
+ #ifdef MORTON_SORT_KEY64
+@@ -147,7 +147,7 @@ shuffle_key32(key32_id_pair val, uint lane)
+ #define KEY_REF              REF(key64_id_pair)
+ #define KEY_COMPARE          compare_key64
+ #define KEY_COMPARE_GT       compare_key64_gt
+-#define KEY_SUBGROUP_SHUFFLE shuffle_key64
++#define KEY_SUBGROUP_SHUFFLE_XOR shuffle_key64_xor
+ #else
+ #define KEY_T                key32_id_pair
+ #define INVALID_KEY          key32_id_pair(0xFFFFFFFF, 0xFFFFFFFF)
+@@ -155,7 +155,7 @@ shuffle_key32(key32_id_pair val, uint lane)
+ #define KEY_REF              REF(key32_id_pair)
+ #define KEY_COMPARE          compare_key32
+ #define KEY_COMPARE_GT       compare_key32_gt
+-#define KEY_SUBGROUP_SHUFFLE shuffle_key32
++#define KEY_SUBGROUP_SHUFFLE_XOR shuffle_key32_xor
+ #endif
+ 
+ layout(push_constant) uniform CONSTS
+@@ -372,7 +372,7 @@ subgroup_bitonic_merge_step(inout KEY_T local_kvs[MORTON_SORT_KVS_PER_THREAD], u
+          uint32_t input_idx = input_base + i;
+          if (delta >= MORTON_SORT_KVS_PER_THREAD)
+             test_kv =
+-               KEY_SUBGROUP_SHUFFLE(local_kvs[i], gl_SubgroupInvocationID ^ (delta / MORTON_SORT_KVS_PER_THREAD));
++               KEY_SUBGROUP_SHUFFLE_XOR(local_kvs[i], delta / MORTON_SORT_KVS_PER_THREAD);
+          else
+             test_kv = local_kvs[i ^ delta];
+ 
 diff --git a/src/vulkan/runtime/vk_shader.h b/src/vulkan/runtime/vk_shader.h
-index 00c5989d..38a02c97 100644
+index 00c5989..38a02c9 100644
 --- a/src/vulkan/runtime/vk_shader.h
 +++ b/src/vulkan/runtime/vk_shader.h
 @@ -72,6 +72,8 @@ int vk_shader_cmp_rt_stages(mesa_shader_stage a, mesa_shader_stage b);
