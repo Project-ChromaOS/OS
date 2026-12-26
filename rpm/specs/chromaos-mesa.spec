@@ -311,6 +311,11 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 - Add frame pacing between generated and real frames (CHROMAPRISM_PACE=2
   default inline clock_nanosleep for deadlock-free X11/gamescope pacing;
   =1 async pacer thread for Wayland; =0 disabled) and log skip/pace/dt stats
+- Port AMD FidelityFX SDK FSR 3.1 (MIT) optical flow and frame interpolation
+  algorithms into PRISM shaders: wide multi-scale search with symmetric bias,
+  4-neighbor coarse competition with dense 4x4 fine refine, static-HUD lock,
+  exact 3x3 geometric medoid filter, sub-pixel dilation noise floor,
+  NormalizedDot3 similarity, and single-sided OOB disocclusion handling
 
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-29.chromaos
 - Fix 231x-284x morton_sort regression on Adreno 830: use subgroupShuffleXor
