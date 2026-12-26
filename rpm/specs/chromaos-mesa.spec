@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        29.chromaos%{?dist}
+Release:        30.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,16 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-30.chromaos
+- Fix PRISM FG drop rate (53%-76% -> 100%, skip=0): reserve extra spare
+  swapchain images (auto_fg + 1, capped at 8) and use 6ms AcquireNextImage
+  timeout instead of 0
+- Double-buffer PRISM auto submit command buffers, fences, and FG semaphores
+  to eliminate per-frame synchronous CPU fence stalls (chromart-bench 63.7 -> 72.0 FPS)
+- Add frame pacing between generated and real frames (CHROMAPRISM_PACE=2
+  default inline clock_nanosleep for deadlock-free X11/gamescope pacing;
+  =1 async pacer thread for Wayland; =0 disabled) and log skip/pace/dt stats
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-29.chromaos
 - Fix 231x-284x morton_sort regression on Adreno 830: use subgroupShuffleXor
   in runtime morton_sort.comp and fold shuffle(val, gl_SubgroupInvocationID ^
