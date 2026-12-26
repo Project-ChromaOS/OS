@@ -1,6 +1,6 @@
 Name:           chromaos-hud
 Version:        1.1.0
-Release:        1.chromaos%{?dist}
+Release:        2.chromaos%{?dist}
 Summary:        Afterburner-style real-time Wayland FPS, frametime, 1%% low, and DDR overlay
 License:        GPL-3.0-or-later
 URL:            https://github.com/Project-ChromaOS/OS
@@ -59,6 +59,9 @@ install -D -m 0440 %{SOURCE6} %{buildroot}%{_sysconfdir}/sudoers.d/chromaos-hud
 %config(noreplace) %{_sysconfdir}/sudoers.d/chromaos-hud
 
 %changelog
+* Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 1.1.0-2.chromaos
+- Fix PRISM log regex to handle skip= field emitted by Mesa -30+ so HUD displays FG output FPS and mode badge accurately
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 1.1.0-1.chromaos
 - Add implicit Vulkan layer VK_LAYER_CHROMA_hud for PRISM-independent live FPS, frame time (ms), and 1% low FPS
 - Add live LPDDR5X DDR frequency readout via fixed read-only helper chromaos-ddr-stats

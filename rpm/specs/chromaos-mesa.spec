@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        32.chromaos%{?dist}
+Release:        33.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,10 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-33.chromaos
+- Replace unconditional PACE=2 inline clock_nanosleep with adaptive cap-locked pacing that drops sleep to 0 ms immediately on CPU/GPU-bound or drifting frames (preventing synchronous sleep from compounding crowded-scene drops)
+- Log actual per-frame inline sleep duration (sleep=%.1fms) in PRISM stats
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-32.chromaos
 - Add PRISM Track B HUD-less interpolation and UI diff overlay
   (prism_fg_ui.comp: zero imageLoad, zero extra VRAM, zero game image

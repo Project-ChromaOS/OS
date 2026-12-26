@@ -45,7 +45,7 @@ PKT_FMT = "<IIQII"
 PKT_SIZE = struct.calcsize(PKT_FMT)
 
 PRISM_RE = re.compile(
-    r"frame=(\d+)\s+gen=(\d+)\s+(\d+x\d+)->(\d+x\d+)\s+fg=(\d+)x"
+    r"frame=(\d+)\s+gen=(\d+)\s+(?:skip=\d+\s+)?(\d+x\d+)->(\d+x\d+)\s+fg=(\d+)x"
 )
 DDR_RE = re.compile(r"DDR Freq\s+(\d+)Mhz:\s+CP IDX:\d+\s+count:\d+\s+Duration \(ticks\):(\d+)")
 SKIP_COMMS = {"kwin_wayland", "plasmashell", "gamescope-wl", "Xwayland"}
