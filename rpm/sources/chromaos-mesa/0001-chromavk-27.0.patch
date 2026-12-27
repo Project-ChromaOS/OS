@@ -1,6 +1,6 @@
 diff --git a/LICENSE b/LICENSE
 new file mode 100644
-index 00000000..f288702d
+index 0000000..f288702
 --- /dev/null
 +++ b/LICENSE
 @@ -0,0 +1,674 @@
@@ -680,7 +680,7 @@ index 00000000..f288702d
 +<https://www.gnu.org/licenses/why-not-lgpl.html>.
 diff --git a/README.md b/README.md
 new file mode 100644
-index 00000000..7d673734
+index 0000000..7d67373
 --- /dev/null
 +++ b/README.md
 @@ -0,0 +1,46 @@
@@ -731,7 +731,7 @@ index 00000000..7d673734
 +
 +Upstream Mesa 3D files included in this repository retain their original copyrights and permissive licenses (MIT, BSD-3-Clause, Apache-2.0, SGI-B-2.0, and others; see [`licenses/`](licenses/) and individual file headers).
 diff --git a/include/drm-uapi/msm_drm.h b/include/drm-uapi/msm_drm.h
-index 7f2e594b..82d211d7 100644
+index 7f2e594..82d211d 100644
 --- a/include/drm-uapi/msm_drm.h
 +++ b/include/drm-uapi/msm_drm.h
 @@ -118,6 +118,7 @@ struct drm_msm_timespec {
@@ -769,7 +769,7 @@ index 7f2e594b..82d211d7 100644
  #if defined(__cplusplus)
  }
 diff --git a/src/compiler/glsl/float64.glsl b/src/compiler/glsl/float64.glsl
-index c65aada6..c338340f 100644
+index c65aada..c338340 100644
 --- a/src/compiler/glsl/float64.glsl
 +++ b/src/compiler/glsl/float64.glsl
 @@ -960,6 +960,225 @@ __fmad64(uint64_t a, uint64_t b, uint64_t c)
@@ -999,7 +999,7 @@ index c65aada6..c338340f 100644
   * number of bits given in `count'.  Any bits shifted off are lost.  The value
   * of `count' can be arbitrarily large; in particular, if `count' is greater
 diff --git a/src/compiler/nir/nir.c b/src/compiler/nir/nir.c
-index 335734e9..0aa52cff 100644
+index 335734e..0aa52cf 100644
 --- a/src/compiler/nir/nir.c
 +++ b/src/compiler/nir/nir.c
 @@ -3050,6 +3050,10 @@ nir_instr_can_change_active_invocations(nir_instr *instr)
@@ -1034,7 +1034,7 @@ index 335734e9..0aa52cff 100644
     default:
        UNREACHABLE("Not a call intrinsic");
 diff --git a/src/compiler/nir/nir.h b/src/compiler/nir/nir.h
-index abf8ab1c..8d29e5db 100644
+index abf8ab1..8d29e5d 100644
 --- a/src/compiler/nir/nir.h
 +++ b/src/compiler/nir/nir.h
 @@ -259,6 +259,33 @@ typedef enum {
@@ -1127,7 +1127,7 @@ index abf8ab1c..8d29e5db 100644
     bool lower_boolean_shuffle : 1;
  } nir_lower_subgroups_options;
 diff --git a/src/compiler/nir/nir_builtin_builder.c b/src/compiler/nir/nir_builtin_builder.c
-index 7c9b8c73..269cc4ef 100644
+index 7c9b8c7..269cc4e 100644
 --- a/src/compiler/nir/nir_builtin_builder.c
 +++ b/src/compiler/nir/nir_builtin_builder.c
 @@ -279,12 +279,18 @@ nir_atan(nir_builder *b, nir_def *y_over_x)
@@ -1155,7 +1155,7 @@ index 7c9b8c73..269cc4ef 100644
     /* range-reduction fixup value */
     nir_def *bias = nir_bcsel(b, le_1, nir_imm_floatN_t(b, 0, bit_size),
 diff --git a/src/compiler/nir/nir_deref.c b/src/compiler/nir/nir_deref.c
-index d2aae0e0..1e0cc62c 100644
+index d2aae0e..1e0cc62 100644
 --- a/src/compiler/nir/nir_deref.c
 +++ b/src/compiler/nir/nir_deref.c
 @@ -1324,10 +1324,28 @@ is_vector_bitcast_deref(nir_deref_instr *cast,
@@ -1188,7 +1188,7 @@ index d2aae0e0..1e0cc62c 100644
  }
  
 diff --git a/src/compiler/nir/nir_divergence_analysis.c b/src/compiler/nir/nir_divergence_analysis.c
-index 64f0969b..63e70349 100644
+index 64f0969..63e7034 100644
 --- a/src/compiler/nir/nir_divergence_analysis.c
 +++ b/src/compiler/nir/nir_divergence_analysis.c
 @@ -403,6 +403,8 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
@@ -1212,7 +1212,7 @@ index 64f0969b..63e70349 100644
     case nir_intrinsic_ballot_bit_count_inclusive:
     case nir_intrinsic_write_invocation_amd:
 diff --git a/src/compiler/nir/nir_intrinsics.py b/src/compiler/nir/nir_intrinsics.py
-index ebdadd1b..68471ae6 100644
+index ebdadd1..68471ae 100644
 --- a/src/compiler/nir/nir_intrinsics.py
 +++ b/src/compiler/nir/nir_intrinsics.py
 @@ -655,6 +655,16 @@ intrinsic("inclusive_scan", src_comp=[0], dest_comp=0, bit_sizes=src0,
@@ -1278,7 +1278,7 @@ index ebdadd1b..68471ae6 100644
  # Per-view gl_FragSizeEXT and gl_FragCoord offset.
  intrinsic("load_frag_size_ir3", src_comp=[1], dest_comp=2, indices=[RANGE],
 diff --git a/src/compiler/nir/nir_lower_double_ops.c b/src/compiler/nir/nir_lower_double_ops.c
-index 61fa02de..63ea3ca6 100644
+index 61fa02d..63ea3ca 100644
 --- a/src/compiler/nir/nir_lower_double_ops.c
 +++ b/src/compiler/nir/nir_lower_double_ops.c
 @@ -674,6 +674,10 @@ lower_doubles_instr_to_soft(nir_builder *b, nir_alu_instr *instr,
@@ -1293,7 +1293,7 @@ index 61fa02de..63ea3ca6 100644
        name = "__fsat64";
        mangled_name = "__fsat64(u641;";
 diff --git a/src/compiler/nir/nir_lower_explicit_io.c b/src/compiler/nir/nir_lower_explicit_io.c
-index 0a8aa0d9..d98ad852 100644
+index 0a8aa0d..d98ad85 100644
 --- a/src/compiler/nir/nir_lower_explicit_io.c
 +++ b/src/compiler/nir/nir_lower_explicit_io.c
 @@ -1251,6 +1251,12 @@ explicit_io_offset_from_deref(nir_builder *b, nir_deref_instr *deref,
@@ -1327,7 +1327,7 @@ index 0a8aa0d9..d98ad852 100644
        /* Don't try to shift more than the alignment would allow. This ensures
         * we can just right-shift casts.
 diff --git a/src/compiler/nir/nir_lower_shader_calls.c b/src/compiler/nir/nir_lower_shader_calls.c
-index a626491b..a9f39969 100644
+index a626491..a9f3996 100644
 --- a/src/compiler/nir/nir_lower_shader_calls.c
 +++ b/src/compiler/nir/nir_lower_shader_calls.c
 @@ -69,7 +69,9 @@ instr_is_shader_call(nir_instr *instr)
@@ -1389,7 +1389,7 @@ index a626491b..a9f39969 100644
                 if (nir_intrinsic_call_idx(intrin) != call_idx)
                    continue;
 diff --git a/src/compiler/nir/nir_lower_subgroups.c b/src/compiler/nir/nir_lower_subgroups.c
-index 55bbec84..9b756919 100644
+index 55bbec8..9b75691 100644
 --- a/src/compiler/nir/nir_lower_subgroups.c
 +++ b/src/compiler/nir/nir_lower_subgroups.c
 @@ -808,6 +808,33 @@ build_scan_full(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
@@ -1622,7 +1622,7 @@ index 55bbec84..9b756919 100644
        if (options->lower_rotate_to_shuffle &&
            (!options->lower_boolean_shuffle || intrin->src[0].ssa->bit_size != 1))
 diff --git a/src/compiler/nir/nir_opt_access.c b/src/compiler/nir/nir_opt_access.c
-index 98ef4991..1da60cf7 100644
+index 98ef499..1da60cf 100644
 --- a/src/compiler/nir/nir_opt_access.c
 +++ b/src/compiler/nir/nir_opt_access.c
 @@ -190,6 +190,10 @@ gather_intrinsic(struct access_state *state, nir_intrinsic_instr *instr)
@@ -1637,7 +1637,7 @@ index 98ef4991..1da60cf7 100644
        break;
  
 diff --git a/src/compiler/nir/nir_opt_combine_stores.c b/src/compiler/nir/nir_opt_combine_stores.c
-index 444cb242..320f1731 100644
+index 444cb24..320f173 100644
 --- a/src/compiler/nir/nir_opt_combine_stores.c
 +++ b/src/compiler/nir/nir_opt_combine_stores.c
 @@ -371,7 +371,14 @@ combine_stores_block(struct combine_stores_state *state, nir_block *block)
@@ -1657,7 +1657,7 @@ index 444cb242..320f1731 100644
              nir_src_as_deref(*nir_get_shader_call_payload_src(intrin));
           combine_stores_with_deref(state, payload);
 diff --git a/src/compiler/nir/nir_opt_copy_prop_vars.c b/src/compiler/nir/nir_opt_copy_prop_vars.c
-index 85ee3bf7..7dd12a79 100644
+index 85ee3bf..7dd12a7 100644
 --- a/src/compiler/nir/nir_opt_copy_prop_vars.c
 +++ b/src/compiler/nir/nir_opt_copy_prop_vars.c
 @@ -204,7 +204,14 @@ gather_vars_written(struct copy_prop_var_state *state,
@@ -1720,7 +1720,7 @@ index 85ee3bf7..7dd12a79 100644
           if (debug)
              dump_instr(instr);
 diff --git a/src/compiler/nir/nir_opt_dead_write_vars.c b/src/compiler/nir/nir_opt_dead_write_vars.c
-index 1c54818f..2770aa91 100644
+index 1c54818..2770aa9 100644
 --- a/src/compiler/nir/nir_opt_dead_write_vars.c
 +++ b/src/compiler/nir/nir_opt_dead_write_vars.c
 @@ -213,7 +213,10 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
@@ -1772,7 +1772,7 @@ index 1c54818f..2770aa91 100644
        case nir_intrinsic_deref_atomic_swap:
        case nir_intrinsic_load_deref: {
 diff --git a/src/compiler/nir/nir_opt_ray_queries.c b/src/compiler/nir/nir_opt_ray_queries.c
-index af5641bb..2430dbad 100644
+index af5641b..2430dba 100644
 --- a/src/compiler/nir/nir_opt_ray_queries.c
 +++ b/src/compiler/nir/nir_opt_ray_queries.c
 @@ -36,11 +36,8 @@
@@ -1829,7 +1829,7 @@ index af5641bb..2430dbad 100644
              continue;
  
 diff --git a/src/compiler/spirv/spirv_to_nir.c b/src/compiler/spirv/spirv_to_nir.c
-index 15551bc3..f4857fda 100644
+index 15551bc..f4857fd 100644
 --- a/src/compiler/spirv/spirv_to_nir.c
 +++ b/src/compiler/spirv/spirv_to_nir.c
 @@ -103,6 +103,7 @@ static const struct spirv_capabilities implemented_capabilities = {
@@ -2564,7 +2564,7 @@ index 15551bc3..f4857fda 100644
     case SpvOpLifetimeStop:
        break;
 diff --git a/src/compiler/spirv/vtn_alu.c b/src/compiler/spirv/vtn_alu.c
-index 9bb876ec..6b023ec5 100644
+index 9bb876e..6b023ec 100644
 --- a/src/compiler/spirv/vtn_alu.c
 +++ b/src/compiler/spirv/vtn_alu.c
 @@ -169,6 +169,10 @@ vtn_mediump_downconvert_value(struct vtn_builder *b, struct vtn_ssa_value *src)
@@ -3065,7 +3065,7 @@ index 9bb876ec..6b023ec5 100644
  
     vtn_fail_if(src->num_components * src->bit_size !=
 diff --git a/src/compiler/spirv/vtn_constants.c b/src/compiler/spirv/vtn_constants.c
-index cfc206a1..7d0e54d2 100644
+index cfc206a..7d0e54d 100644
 --- a/src/compiler/spirv/vtn_constants.c
 +++ b/src/compiler/spirv/vtn_constants.c
 @@ -17,7 +17,6 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
@@ -3156,7 +3156,7 @@ index cfc206a1..7d0e54d2 100644
        }
  
 diff --git a/src/compiler/spirv/vtn_glsl450.c b/src/compiler/spirv/vtn_glsl450.c
-index a0e53bb9..db306d43 100644
+index a0e53bb..db306d4 100644
 --- a/src/compiler/spirv/vtn_glsl450.c
 +++ b/src/compiler/spirv/vtn_glsl450.c
 @@ -186,136 +186,94 @@ vtn_nir_alu_op_for_spirv_glsl_opcode(struct vtn_builder *b,
@@ -3547,7 +3547,7 @@ index a0e53bb9..db306d43 100644
  
     if (mediump_16bit)
 diff --git a/src/compiler/spirv/vtn_private.h b/src/compiler/spirv/vtn_private.h
-index fae53849..307bfc8f 100644
+index fae5384..307bfc8 100644
 --- a/src/compiler/spirv/vtn_private.h
 +++ b/src/compiler/spirv/vtn_private.h
 @@ -277,6 +277,7 @@ enum vtn_base_type {
@@ -3559,7 +3559,7 @@ index fae53849..307bfc8f 100644
     vtn_base_type_event,
     vtn_base_type_cooperative_matrix,
 diff --git a/src/compiler/spirv/vtn_subgroup.c b/src/compiler/spirv/vtn_subgroup.c
-index a1af8809..0c52c449 100644
+index a1af880..0c52c44 100644
 --- a/src/compiler/spirv/vtn_subgroup.c
 +++ b/src/compiler/spirv/vtn_subgroup.c
 @@ -465,6 +465,7 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
@@ -3629,7 +3629,7 @@ index a1af8809..0c52c449 100644
     }
  
 diff --git a/src/compiler/spirv/vtn_variables.c b/src/compiler/spirv/vtn_variables.c
-index 22f7f289..702953bb 100644
+index 22f7f28..702953b 100644
 --- a/src/compiler/spirv/vtn_variables.c
 +++ b/src/compiler/spirv/vtn_variables.c
 @@ -497,16 +497,20 @@ vtn_pointer_dereference(struct vtn_builder *b,
@@ -3828,7 +3828,7 @@ index 22f7f289..702953bb 100644
        struct vtn_value *dest_val = vtn_pointer_value(b, w[1]);
        struct vtn_value *src_val = vtn_pointer_value(b, w[2]);
 diff --git a/src/freedreno/common/freedreno_dev_info.h b/src/freedreno/common/freedreno_dev_info.h
-index 0a73f45e..ae4a7c4d 100644
+index 0a73f45..ae4a7c4 100644
 --- a/src/freedreno/common/freedreno_dev_info.h
 +++ b/src/freedreno/common/freedreno_dev_info.h
 @@ -601,6 +601,11 @@ struct fd_dev_info {
@@ -3844,7 +3844,7 @@ index 0a73f45e..ae4a7c4d 100644
  
  #define FD_QUIRK(info, name) (info)->quirks.name
 diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
-index 26b90e44..212b6865 100644
+index 26b90e4..212b686 100644
 --- a/src/freedreno/common/freedreno_devices.py
 +++ b/src/freedreno/common/freedreno_devices.py
 @@ -1445,6 +1445,7 @@ a8xx_base = GPUProps(
@@ -3883,7 +3883,7 @@ index 26b90e44..212b6865 100644
      ))
  
 diff --git a/src/freedreno/drm/msm/msm_common.h b/src/freedreno/drm/msm/msm_common.h
-index cb3718f5..4be4c06e 100644
+index cb3718f..4be4c06 100644
 --- a/src/freedreno/drm/msm/msm_common.h
 +++ b/src/freedreno/drm/msm/msm_common.h
 @@ -45,6 +45,25 @@ msm_common_gem_new(int fd, uint64_t size, uint32_t msm_flags,
@@ -3913,7 +3913,7 @@ index cb3718f5..4be4c06e 100644
  msm_common_gem_close(int fd, uint32_t gem_handle)
  {
 diff --git a/src/freedreno/fdl/fd6_format_table.c b/src/freedreno/fdl/fd6_format_table.c
-index 9d72bb87..9d6efac7 100644
+index 9d72bb8..9d6efac 100644
 --- a/src/freedreno/fdl/fd6_format_table.c
 +++ b/src/freedreno/fdl/fd6_format_table.c
 @@ -207,6 +207,7 @@ static const struct fd6_format formats[PIPE_FORMAT_COUNT] = {
@@ -3925,7 +3925,7 @@ index 9d72bb87..9d6efac7 100644
     FMT(B10G10R10X2_UNORM, NONE,             10_10_10_2_UNORM, 10_10_10_2_UNORM_DEST, WXYZ),
     V__(R10G10B10A2_SNORM,   10_10_10_2_SNORM,   WZYX),
 diff --git a/src/freedreno/fdl/fd6_layout.c b/src/freedreno/fdl/fd6_layout.c
-index 19c38a2d..fdbd1b8c 100644
+index 19c38a2..fdbd1b8 100644
 --- a/src/freedreno/fdl/fd6_layout.c
 +++ b/src/freedreno/fdl/fd6_layout.c
 @@ -101,7 +101,7 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
@@ -3989,7 +3989,7 @@ index 19c38a2d..fdbd1b8c 100644
  
     /* Place the UBWC slices before the uncompressed slices, because the
 diff --git a/src/freedreno/fdl/fd6_view.cc b/src/freedreno/fdl/fd6_view.cc
-index 4e5fa9fe..52f277d5 100644
+index 4e5fa9f..52f277d 100644
 --- a/src/freedreno/fdl/fd6_view.cc
 +++ b/src/freedreno/fdl/fd6_view.cc
 @@ -191,6 +191,9 @@ fdl6_view_init(struct fdl6_view *view, const struct fdl_layout **layouts,
@@ -4067,7 +4067,7 @@ index 4e5fa9fe..52f277d5 100644
  
     enum a6xx_format color_format =
 diff --git a/src/freedreno/fdl/freedreno_layout.c b/src/freedreno/fdl/freedreno_layout.c
-index 494af130..88515c54 100644
+index 494af13..88515c5 100644
 --- a/src/freedreno/fdl/freedreno_layout.c
 +++ b/src/freedreno/fdl/freedreno_layout.c
 @@ -179,3 +179,51 @@ fdl_get_sparse_block_size(enum pipe_format format, uint32_t nr_samples,
@@ -4123,7 +4123,7 @@ index 494af130..88515c54 100644
 +}
 +
 diff --git a/src/freedreno/fdl/freedreno_layout.h b/src/freedreno/fdl/freedreno_layout.h
-index 7cf7ea48..0e34931d 100644
+index 7cf7ea4..0e34931 100644
 --- a/src/freedreno/fdl/freedreno_layout.h
 +++ b/src/freedreno/fdl/freedreno_layout.h
 @@ -276,25 +276,25 @@ fdl_level_linear(const struct fdl_layout *layout, int level)
@@ -4183,7 +4183,7 @@ index 7cf7ea48..0e34931d 100644
     unsigned char swiz[4];
     enum pipe_format format;
 diff --git a/src/freedreno/ir3/ir3.c b/src/freedreno/ir3/ir3.c
-index 95a4658d..acf94888 100644
+index 95a4658..acf9488 100644
 --- a/src/freedreno/ir3/ir3.c
 +++ b/src/freedreno/ir3/ir3.c
 @@ -215,6 +215,8 @@ ir3_should_double_threadsize(struct ir3_shader_variant *v, unsigned regs_count)
@@ -4196,7 +4196,7 @@ index 95a4658d..acf94888 100644
     case MESA_SHADER_COMPUTE:
     case MESA_SHADER_FRAGMENT: {
 diff --git a/src/freedreno/ir3/ir3.h b/src/freedreno/ir3/ir3.h
-index 87ec2dd5..01e8202c 100644
+index 87ec2dd..01e8202 100644
 --- a/src/freedreno/ir3/ir3.h
 +++ b/src/freedreno/ir3/ir3.h
 @@ -1410,7 +1410,8 @@ is_mov(struct ir3_instruction *instr)
@@ -4240,7 +4240,7 @@ index 87ec2dd5..01e8202c 100644
  INSTR3(LDG)
  INSTR3(LDL)
 diff --git a/src/freedreno/ir3/ir3_compiler.c b/src/freedreno/ir3/ir3_compiler.c
-index b0a0be94..7023412b 100644
+index b0a0be9..7023412 100644
 --- a/src/freedreno/ir3/ir3_compiler.c
 +++ b/src/freedreno/ir3/ir3_compiler.c
 @@ -191,6 +191,7 @@ static const nir_shader_compiler_options ir3_base_options = {
@@ -4261,7 +4261,7 @@ index b0a0be94..7023412b 100644
     compiler->nir_options.cb_data = compiler;
  
 diff --git a/src/freedreno/ir3/ir3_compiler.h b/src/freedreno/ir3/ir3_compiler.h
-index 8f3f85a5..02b4f32c 100644
+index 8f3f85a..02b4f32 100644
 --- a/src/freedreno/ir3/ir3_compiler.h
 +++ b/src/freedreno/ir3/ir3_compiler.h
 @@ -346,6 +346,8 @@ shader_debug_enabled(mesa_shader_stage type, bool internal)
@@ -4274,7 +4274,7 @@ index 8f3f85a5..02b4f32c 100644
     case MESA_SHADER_KERNEL:
        return !!(ir3_shader_debug & IR3_DBG_SHADER_CS);
 diff --git a/src/freedreno/ir3/ir3_compiler_nir.c b/src/freedreno/ir3/ir3_compiler_nir.c
-index d39e3553..864744e0 100644
+index d39e355..864744e 100644
 --- a/src/freedreno/ir3/ir3_compiler_nir.c
 +++ b/src/freedreno/ir3/ir3_compiler_nir.c
 @@ -2156,7 +2156,9 @@ emit_intrinsic_barrier(struct ir3_context *ctx, nir_intrinsic_instr *intr)
@@ -4436,7 +4436,7 @@ index d39e3553..864744e0 100644
           ir3_find_sysval_regid(so, SYSTEM_VALUE_LOCAL_INVOCATION_ID);
        so->cs.work_group_id =
 diff --git a/src/freedreno/ir3/ir3_ldg_stg.h b/src/freedreno/ir3/ir3_ldg_stg.h
-index d94de4da..46711056 100644
+index d94de4d..4671105 100644
 --- a/src/freedreno/ir3/ir3_ldg_stg.h
 +++ b/src/freedreno/ir3/ir3_ldg_stg.h
 @@ -79,11 +79,14 @@ static struct ldg_stg_offset
@@ -4465,7 +4465,7 @@ index d94de4da..46711056 100644
              : intr->src[0].ssa->bit_size;
        assert(nir_intrinsic_offset_shift(intr) == ffs(bit_size / 8) - 1);
 diff --git a/src/freedreno/ir3/ir3_legalize.c b/src/freedreno/ir3/ir3_legalize.c
-index 8abf9979..fadfe9e6 100644
+index 8abf997..fadfe9e 100644
 --- a/src/freedreno/ir3/ir3_legalize.c
 +++ b/src/freedreno/ir3/ir3_legalize.c
 @@ -1113,7 +1113,6 @@ retarget_jump(struct ir3_instruction *instr, struct ir3_block *new_target)
@@ -4540,7 +4540,7 @@ index 8abf9979..fadfe9e6 100644
         * - A single unconditional jump to the next block.
         * - Two jump instructions with opposite conditions, and one of the
 diff --git a/src/freedreno/ir3/ir3_lower_subgroups.c b/src/freedreno/ir3/ir3_lower_subgroups.c
-index c3542897..607eb314 100644
+index c354289..607eb31 100644
 --- a/src/freedreno/ir3/ir3_lower_subgroups.c
 +++ b/src/freedreno/ir3/ir3_lower_subgroups.c
 @@ -838,6 +838,58 @@ make_shuffle_uniform(nir_builder *b, nir_def *val, nir_def *index,
@@ -4665,7 +4665,7 @@ index c3542897..607eb314 100644
  
  /* Lower (relative) shuffles to be able to use the shfl instruction. One quirk
 diff --git a/src/freedreno/ir3/ir3_nir.c b/src/freedreno/ir3/ir3_nir.c
-index 6cc08f09..743241cd 100644
+index 6cc08f0..743241c 100644
 --- a/src/freedreno/ir3/ir3_nir.c
 +++ b/src/freedreno/ir3/ir3_nir.c
 @@ -164,7 +164,7 @@ ir3_nir_should_scalarize_mem(const nir_intrinsic_instr *intrin, const void *data
@@ -5113,7 +5113,7 @@ index 6cc08f09..743241cd 100644
        upload_unit = compiler->const_upload_unit;
     }
 diff --git a/src/freedreno/ir3/ir3_nir.h b/src/freedreno/ir3/ir3_nir.h
-index 2bb0956a..bc211b3b 100644
+index 2bb0956..bc211b3 100644
 --- a/src/freedreno/ir3/ir3_nir.h
 +++ b/src/freedreno/ir3/ir3_nir.h
 @@ -48,6 +48,10 @@ bool ir3_nir_lower_gs(nir_shader *shader);
@@ -5136,7 +5136,7 @@ index 2bb0956a..bc211b3b 100644
     case nir_intrinsic_load_ssbo:
     case nir_intrinsic_load_ubo:
 diff --git a/src/freedreno/ir3/ir3_ra.c b/src/freedreno/ir3/ir3_ra.c
-index 463cd704..460031f5 100644
+index 463cd70..460031f 100644
 --- a/src/freedreno/ir3/ir3_ra.c
 +++ b/src/freedreno/ir3/ir3_ra.c
 @@ -2771,7 +2771,7 @@ ir3_ra_get_reg_file_limits(struct ir3_shader_variant *v)
@@ -5158,7 +5158,7 @@ index 463cd704..460031f5 100644
        phys_file_size = MIN2(phys_file_size, calc_cs_barrier_reg_budget(v, false));
  
 diff --git a/src/freedreno/ir3/ir3_shader.c b/src/freedreno/ir3/ir3_shader.c
-index c0f2d4c3..34ce9ebf 100644
+index c0f2d4c..34ce9eb 100644
 --- a/src/freedreno/ir3/ir3_shader.c
 +++ b/src/freedreno/ir3/ir3_shader.c
 @@ -599,12 +599,15 @@ alloc_variant(struct ir3_shader *shader, const struct ir3_shader_key *key,
@@ -5196,7 +5196,7 @@ index c0f2d4c3..34ce9ebf 100644
        key->fsamples = ~0;
        memset(key->fsampler_swizzles, 0xff, sizeof(key->fsampler_swizzles));
 diff --git a/src/freedreno/ir3/ir3_shader.h b/src/freedreno/ir3/ir3_shader.h
-index 2f1269bd..2575120f 100644
+index 2f1269b..2575120 100644
 --- a/src/freedreno/ir3/ir3_shader.h
 +++ b/src/freedreno/ir3/ir3_shader.h
 @@ -50,7 +50,7 @@ struct ir3_driver_params_cs {
@@ -5270,7 +5270,7 @@ index 2f1269bd..2575120f 100644
        if (fs->inputs[j].slot == VARYING_SLOT_PRIMITIVE_ID) {
           l->primid_loc = fs->inputs[j].inloc;
 diff --git a/src/freedreno/ir3/ir3_spill.c b/src/freedreno/ir3/ir3_spill.c
-index 503f49cf..8cc8c965 100644
+index 503f49c..8cc8c96 100644
 --- a/src/freedreno/ir3/ir3_spill.c
 +++ b/src/freedreno/ir3/ir3_spill.c
 @@ -66,9 +66,106 @@ struct ra_spill_interval {
@@ -5577,23 +5577,9 @@ index 503f49cf..8cc8c965 100644
     }
  
     ra_spill_ctx_insert(ctx, interval);
-diff --git a/src/freedreno/vulkan/00-turnip-defaults.conf b/src/freedreno/vulkan/00-turnip-defaults.conf
-index b50ab5f2..c501eef5 100644
---- a/src/freedreno/vulkan/00-turnip-defaults.conf
-+++ b/src/freedreno/vulkan/00-turnip-defaults.conf
-@@ -179,5 +179,9 @@
-         <application name="Sweet Surrender" application_name_match="Sweet Surrender VR.exe">
-             <option name="tu_autotune_algorithm" value="prefer_gmem" />
-         </application>
-+        <application name="Cyberpunk 2077" application_name_match="^[Cc][Yy][Bb][Ee][Rr][Pp][Uu][Nn][Kk]2077[.][Ee][Xx][Ee]$">
-+            <!-- Long indexed triangle lists can hang Adreno 830. -->
-+            <option name="tu_split_indexed_draws" value="true" />
-+        </application>
-     </device>
- </driconf>
 diff --git a/src/freedreno/vulkan/bvh/compress_leaves.comp b/src/freedreno/vulkan/bvh/compress_leaves.comp
 new file mode 100644
-index 00000000..b881c5b4
+index 0000000..b881c5b
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/compress_leaves.comp
 @@ -0,0 +1,481 @@
@@ -6079,7 +6065,7 @@ index 00000000..b881c5b4
 +   }
 +}
 diff --git a/src/freedreno/vulkan/bvh/copy.comp b/src/freedreno/vulkan/bvh/copy.comp
-index 3eda0ea5..ccfb7ee6 100644
+index 3eda0ea..ccfb7ee 100644
 --- a/src/freedreno/vulkan/bvh/copy.comp
 +++ b/src/freedreno/vulkan/bvh/copy.comp
 @@ -47,23 +47,25 @@ main(void)
@@ -6151,7 +6137,7 @@ index 3eda0ea5..ccfb7ee6 100644
        }
     }
 diff --git a/src/freedreno/vulkan/bvh/encode.comp b/src/freedreno/vulkan/bvh/encode.comp
-index 95ee2b3b..fff69427 100644
+index 95ee2b3..fff6942 100644
 --- a/src/freedreno/vulkan/bvh/encode.comp
 +++ b/src/freedreno/vulkan/bvh/encode.comp
 @@ -108,7 +108,7 @@ encode_leaf_node(uint32_t type, uint64_t src_node, uint64_t dst_node, uint64_t d
@@ -6376,7 +6362,7 @@ index 95ee2b3b..fff69427 100644
        if (found_child_count > 1 || found_child_count == 0)
           encode_internal_node(children, children_offset, found_child_count, min_offset, max_offset, bvh_offset);
 diff --git a/src/freedreno/vulkan/bvh/header.comp b/src/freedreno/vulkan/bvh/header.comp
-index 4f0275dc..8a1682c5 100644
+index 4f0275d..8a1682c 100644
 --- a/src/freedreno/vulkan/bvh/header.comp
 +++ b/src/freedreno/vulkan/bvh/header.comp
 @@ -39,7 +39,8 @@ main(void)
@@ -6390,7 +6376,7 @@ index 4f0275dc..8a1682c5 100644
     uint32_t size = serialization_size - SIZEOF(vk_accel_struct_serialization_header) -
                     SIZEOF(uint64_t) * args.instance_count;
 diff --git a/src/freedreno/vulkan/bvh/meson.build b/src/freedreno/vulkan/bvh/meson.build
-index aad950de..90355f22 100644
+index aad950d..90355f2 100644
 --- a/src/freedreno/vulkan/bvh/meson.build
 +++ b/src/freedreno/vulkan/bvh/meson.build
 @@ -25,6 +25,16 @@ bvh_shaders = [
@@ -6434,7 +6420,7 @@ index aad950de..90355f22 100644
  tu_bvh_include_dir = dir_source_root + '/src/freedreno/vulkan/bvh'
 diff --git a/src/freedreno/vulkan/bvh/omm_build.comp b/src/freedreno/vulkan/bvh/omm_build.comp
 new file mode 100644
-index 00000000..629f4d71
+index 0000000..629f4d7
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/omm_build.comp
 @@ -0,0 +1,76 @@
@@ -6516,7 +6502,7 @@ index 00000000..629f4d71
 +}
 diff --git a/src/freedreno/vulkan/bvh/omm_header.comp b/src/freedreno/vulkan/bvh/omm_header.comp
 new file mode 100644
-index 00000000..173f12b6
+index 0000000..173f12b
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/omm_header.comp
 @@ -0,0 +1,38 @@
@@ -6560,7 +6546,7 @@ index 00000000..173f12b6
 +}
 diff --git a/src/freedreno/vulkan/bvh/omm_patch_leaves.comp b/src/freedreno/vulkan/bvh/omm_patch_leaves.comp
 new file mode 100644
-index 00000000..4fd496f8
+index 0000000..4fd496f
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/omm_patch_leaves.comp
 @@ -0,0 +1,65 @@
@@ -6631,7 +6617,7 @@ index 00000000..4fd496f8
 +}
 diff --git a/src/freedreno/vulkan/bvh/tlas_refit.comp b/src/freedreno/vulkan/bvh/tlas_refit.comp
 new file mode 100644
-index 00000000..9a3944c3
+index 0000000..9a3944c
 --- /dev/null
 +++ b/src/freedreno/vulkan/bvh/tlas_refit.comp
 @@ -0,0 +1,265 @@
@@ -6901,7 +6887,7 @@ index 00000000..9a3944c3
 +   }
 +}
 diff --git a/src/freedreno/vulkan/bvh/tu_bvh_defines.h b/src/freedreno/vulkan/bvh/tu_bvh_defines.h
-index b6296074..8ffc14e0 100644
+index b629607..8ffc14e 100644
 --- a/src/freedreno/vulkan/bvh/tu_bvh_defines.h
 +++ b/src/freedreno/vulkan/bvh/tu_bvh_defines.h
 @@ -87,6 +87,30 @@ struct tu_accel_struct_header {
@@ -7054,7 +7040,7 @@ index b6296074..8ffc14e0 100644
  
  struct header_args {
 diff --git a/src/freedreno/vulkan/meson.build b/src/freedreno/vulkan/meson.build
-index 2b5eafea..c5559576 100644
+index 2b5eafe..c555957 100644
 --- a/src/freedreno/vulkan/meson.build
 +++ b/src/freedreno/vulkan/meson.build
 @@ -43,6 +43,7 @@ libtu_files = files(
@@ -7125,7 +7111,7 @@ index 2b5eafea..c5559576 100644
    input : [vk_icd_gen, vk_api_xml],
 diff --git a/src/freedreno/vulkan/prism/meson.build b/src/freedreno/vulkan/prism/meson.build
 new file mode 100644
-index 00000000..0ce8dc3d
+index 0000000..0ce8dc3
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/meson.build
 @@ -0,0 +1,36 @@
@@ -7167,7 +7153,7 @@ index 00000000..0ce8dc3d
 +endforeach
 diff --git a/src/freedreno/vulkan/prism/prism_conv.comp b/src/freedreno/vulkan/prism/prism_conv.comp
 new file mode 100644
-index 00000000..f078ddb6
+index 0000000..f078ddb
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_conv.comp
 @@ -0,0 +1,278 @@
@@ -7451,7 +7437,7 @@ index 00000000..f078ddb6
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_defines.h b/src/freedreno/vulkan/prism/prism_defines.h
 new file mode 100644
-index 00000000..64016b9b
+index 0000000..64016b9
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_defines.h
 @@ -0,0 +1,109 @@
@@ -7566,10 +7552,10 @@ index 00000000..64016b9b
 +#endif /* TU_PRISM_DEFINES_H */
 diff --git a/src/freedreno/vulkan/prism/prism_fg_dilate.comp b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
 new file mode 100644
-index 00000000..b20ed90a
+index 0000000..92d4247
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_dilate.comp
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,226 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -7578,13 +7564,15 @@ index 00000000..b20ed90a
 + *   ffx_frameinterpolation_optical_flow_vector_field.h
 + * Copyright (C) 2026 Advanced Micro Devices, Inc. (MIT License)
 + *
-+ * Velocity-priority & nearest-depth motion vector dilation (Wave64 subgroupShuffle
-+ * cross). Adds FSR 3.1 sub-pixel noise floor (ignore <= 0.75px chatter) and
-+ * protects static HUD blocks from neighbor drag.
++ * Extended 3x3 + +-2 cross Wave64 subgroupShuffle motion vector dilation (v2):
++ *   - Covers +-16 src px (+-32 dst px at 1280p) so fast-moving cars, NPCs, and
++ *     weapons stay solid across BOTH t=1/3 and t=2/3 sub-frames in 3x/4x MFG!
++ *   - Runs ONLY ONCE per real frame in 3x/4x MFG (reused across all sub-frames).
++ *   - FSR 3.1 sub-pixel noise floor (<= 0.75px) + static HUD pin protection.
 + *
 + * Writes flow_dilated (flow_w x flow_h, RGBA16F):
 + *   xy = dilated UV motion vector (curr -> prev)
-+ *   z  = MV spread (divergence in pixels across cross; flags edges / disocclusion)
++ *   z  = MV spread (max divergence in pixels across extended neighborhood)
 + *   w  = confidence
 + */
 +#version 460
@@ -7630,6 +7618,21 @@ index 00000000..b20ed90a
 +    return vel * clamp(conf, 0.15, 1.0);
 +}
 +
++void considerCandidate(vec2 candMv, float candDep, float candScore,
++                       bool hasDep, bool depInv,
++                       inout float bestDep, inout float bestScore, inout vec2 bestMv)
++{
++    if (hasDep) {
++        if (depInv) {
++            if (candDep > bestDep) { bestDep = candDep; bestMv = candMv; }
++        } else {
++            if (candDep > 0.0 && candDep < bestDep) { bestDep = candDep; bestMv = candMv; }
++        }
++    } else {
++        if (candScore > bestScore) { bestScore = candScore; bestMv = candMv; }
++    }
++}
++
 +void main()
 +{
 +    uint lx = gl_LocalInvocationID.x;
@@ -7640,6 +7643,7 @@ index 00000000..b20ed90a
 +    vec2 invF = vec2(1.0 / float(pc.flow_w), 1.0 / float(pc.flow_h));
 +    bool useMv = (pc.flags & PRISM_FLAG_USE_MV) != 0u;
 +    bool hasDep = (pc.has_depth != 0u);
++    bool depInv = (pc.flags & PRISM_FLAG_DEPTH_INVERTED) != 0u;
 +    vec2 srcPxScale = vec2(float(pc.src_w), float(pc.src_h));
 +    ivec2 mSz = textureSize(u_mvOrFlow, 0);
 +    ivec2 dSz = hasDep ? textureSize(u_depth, 0) : ivec2(1);
@@ -7649,30 +7653,61 @@ index 00000000..b20ed90a
 +    float cConf = useMv ? 1.0 : cRaw.z;
 +    float cStatic = useMv ? 0.0 : cRaw.w;
 +    float cDep = hasDep ? texelFetch(u_depth, flowToCoord(px, invF, dSz), 0).r : 0.0;
++    float cScore = hasDep ? 0.0 : flowPriority(cMv, srcPxScale, cConf, cStatic);
 +
-+    vec2 mvL = subgroupShuffleUp(cMv, 1u);
-+    vec2 mvR = subgroupShuffleDown(cMv, 1u);
-+    vec2 mvU = subgroupShuffleUp(cMv, 8u);
-+    vec2 mvD = subgroupShuffleDown(cMv, 8u);
++    /* Wave64 subgroup shuffles: 1-hop cross + diagonals + 2-hop cross (zero shared memory!) */
++    vec2 mvL  = subgroupShuffleUp(cMv, 1u);
++    vec2 mvR  = subgroupShuffleDown(cMv, 1u);
++    vec2 mvU  = subgroupShuffleUp(cMv, 8u);
++    vec2 mvD  = subgroupShuffleDown(cMv, 8u);
++    vec2 mvUL = subgroupShuffleUp(cMv, 9u);
++    vec2 mvUR = subgroupShuffleUp(cMv, 7u);
++    vec2 mvDL = subgroupShuffleDown(cMv, 7u);
++    vec2 mvDR = subgroupShuffleDown(cMv, 9u);
++    vec2 mvL2 = subgroupShuffleUp(cMv, 2u);
++    vec2 mvR2 = subgroupShuffleDown(cMv, 2u);
++    vec2 mvU2 = subgroupShuffleUp(cMv, 16u);
++    vec2 mvD2 = subgroupShuffleDown(cMv, 16u);
 +
-+    float depL = hasDep ? subgroupShuffleUp(cDep, 1u) : 0.0;
-+    float depR = hasDep ? subgroupShuffleDown(cDep, 1u) : 0.0;
-+    float depU = hasDep ? subgroupShuffleUp(cDep, 8u) : 0.0;
-+    float depD = hasDep ? subgroupShuffleDown(cDep, 8u) : 0.0;
-+
-+    float cScore = 0.0;
++    float depL = 0.0, depR = 0.0, depU = 0.0, depD = 0.0;
++    float depUL = 0.0, depUR = 0.0, depDL = 0.0, depDR = 0.0;
++    float depL2 = 0.0, depR2 = 0.0, depU2 = 0.0, depD2 = 0.0;
 +    float scL = 0.0, scR = 0.0, scU = 0.0, scD = 0.0;
-+    if (!hasDep) {
-+        cScore = flowPriority(cMv, srcPxScale, cConf, cStatic);
-+        scL = subgroupShuffleUp(cScore, 1u);
-+        scR = subgroupShuffleDown(cScore, 1u);
-+        scU = subgroupShuffleUp(cScore, 8u);
-+        scD = subgroupShuffleDown(cScore, 8u);
++    float scUL = 0.0, scUR = 0.0, scDL = 0.0, scDR = 0.0;
++    float scL2 = 0.0, scR2 = 0.0, scU2 = 0.0, scD2 = 0.0;
++
++    if (hasDep) {
++        depL  = subgroupShuffleUp(cDep, 1u);
++        depR  = subgroupShuffleDown(cDep, 1u);
++        depU  = subgroupShuffleUp(cDep, 8u);
++        depD  = subgroupShuffleDown(cDep, 8u);
++        depUL = subgroupShuffleUp(cDep, 9u);
++        depUR = subgroupShuffleUp(cDep, 7u);
++        depDL = subgroupShuffleDown(cDep, 7u);
++        depDR = subgroupShuffleDown(cDep, 9u);
++        depL2 = subgroupShuffleUp(cDep, 2u);
++        depR2 = subgroupShuffleDown(cDep, 2u);
++        depU2 = subgroupShuffleUp(cDep, 16u);
++        depD2 = subgroupShuffleDown(cDep, 16u);
++    } else {
++        scL  = subgroupShuffleUp(cScore, 1u);
++        scR  = subgroupShuffleDown(cScore, 1u);
++        scU  = subgroupShuffleUp(cScore, 8u);
++        scD  = subgroupShuffleDown(cScore, 8u);
++        scUL = subgroupShuffleUp(cScore, 9u);
++        scUR = subgroupShuffleUp(cScore, 7u);
++        scDL = subgroupShuffleDown(cScore, 7u);
++        scDR = subgroupShuffleDown(cScore, 9u);
++        scL2 = subgroupShuffleUp(cScore, 2u);
++        scR2 = subgroupShuffleDown(cScore, 2u);
++        scU2 = subgroupShuffleUp(cScore, 16u);
++        scD2 = subgroupShuffleDown(cScore, 16u);
 +    }
 +
 +    if (!inImg)
 +        return;
 +
++    /* Boundary fixups only on workgroup edges */
 +    if (lx == 0u) {
 +        ivec2 q = px + ivec2(-1, 0);
 +        vec4 r = texelFetch(u_mvOrFlow, flowToCoord(q, invF, mSz), 0);
@@ -7702,42 +7737,54 @@ index 00000000..b20ed90a
 +        else scD = flowPriority(mvD, srcPxScale, useMv ? 1.0 : r.z, useMv ? 0.0 : r.w);
 +    }
 +
++    bool okUL = (lx > 0u && ly > 0u);
++    bool okUR = (lx < 7u && ly > 0u && px.x + 1 < int(pc.flow_w));
++    bool okDL = (lx > 0u && ly < 7u && px.y + 1 < int(pc.flow_h));
++    bool okDR = (lx < 7u && ly < 7u && px.x + 1 < int(pc.flow_w) && px.y + 1 < int(pc.flow_h));
++    bool okL2 = (lx >= 2u);
++    bool okR2 = (lx <= 5u && px.x + 2 < int(pc.flow_w));
++    bool okU2 = (ly >= 2u);
++    bool okD2 = (ly <= 5u && px.y + 2 < int(pc.flow_h));
++
 +    float maxSpread = max(
 +        max(length((mvL - cMv) * srcPxScale), length((mvR - cMv) * srcPxScale)),
 +        max(length((mvU - cMv) * srcPxScale), length((mvD - cMv) * srcPxScale))
 +    );
++    if (okUL) maxSpread = max(maxSpread, length((mvUL - cMv) * srcPxScale));
++    if (okUR) maxSpread = max(maxSpread, length((mvUR - cMv) * srcPxScale));
++    if (okDL) maxSpread = max(maxSpread, length((mvDL - cMv) * srcPxScale));
++    if (okDR) maxSpread = max(maxSpread, length((mvDR - cMv) * srcPxScale));
++    if (okL2) maxSpread = max(maxSpread, length((mvL2 - cMv) * srcPxScale));
++    if (okR2) maxSpread = max(maxSpread, length((mvR2 - cMv) * srcPxScale));
++    if (okU2) maxSpread = max(maxSpread, length((mvU2 - cMv) * srcPxScale));
++    if (okD2) maxSpread = max(maxSpread, length((mvD2 - cMv) * srcPxScale));
 +
 +    vec2 bestMv = cMv;
-+    if (hasDep) {
-+        if ((pc.flags & PRISM_FLAG_DEPTH_INVERTED) != 0u) {
-+            float maxD = cDep;
-+            if (depL > maxD) { maxD = depL; bestMv = mvL; }
-+            if (depR > maxD) { maxD = depR; bestMv = mvR; }
-+            if (depU > maxD) { maxD = depU; bestMv = mvU; }
-+            if (depD > maxD) { maxD = depD; bestMv = mvD; }
-+        } else {
-+            float minD = (cDep > 0.0) ? cDep : 1e9;
-+            if (depL > 0.0 && depL < minD) { minD = depL; bestMv = mvL; }
-+            if (depR > 0.0 && depR < minD) { minD = depR; bestMv = mvR; }
-+            if (depU > 0.0 && depU < minD) { minD = depU; bestMv = mvU; }
-+            if (depD > 0.0 && depD < minD) { minD = depD; bestMv = mvD; }
-+        }
-+    } else if (cStatic > 0.65 && cConf > 0.75) {
++    if (!hasDep && cStatic > 0.65 && cConf > 0.75) {
 +        /* FSR 3.1 UI preservation: keep confident static center pinned at 0 */
 +        bestMv = vec2(0.0);
 +    } else {
-+        float bestS = cScore * 1.06;
-+        if (scL > bestS) { bestS = scL; bestMv = mvL; }
-+        if (scR > bestS) { bestS = scR; bestMv = mvR; }
-+        if (scU > bestS) { bestS = scU; bestMv = mvU; }
-+        if (scD > bestS) { bestS = scD; bestMv = mvD; }
++        float bestDep = depInv ? cDep : ((cDep > 0.0) ? cDep : 1e9);
++        float bestScore = cScore * 1.06;
++        considerCandidate(mvL, depL, scL, hasDep, depInv, bestDep, bestScore, bestMv);
++        considerCandidate(mvR, depR, scR, hasDep, depInv, bestDep, bestScore, bestMv);
++        considerCandidate(mvU, depU, scU, hasDep, depInv, bestDep, bestScore, bestMv);
++        considerCandidate(mvD, depD, scD, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okUL) considerCandidate(mvUL, depUL, scUL, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okUR) considerCandidate(mvUR, depUR, scUR, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okDL) considerCandidate(mvDL, depDL, scDL, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okDR) considerCandidate(mvDR, depDR, scDR, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okL2) considerCandidate(mvL2, depL2, scL2, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okR2) considerCandidate(mvR2, depR2, scR2, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okU2) considerCandidate(mvU2, depU2, scU2, hasDep, depInv, bestDep, bestScore, bestMv);
++        if (okD2) considerCandidate(mvD2, depD2, scD2, hasDep, depInv, bestDep, bestScore, bestMv);
 +    }
 +
 +    imageStore(u_dilatedOut, px, vec4(bestMv, maxSpread, cConf));
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_inpaint.comp b/src/freedreno/vulkan/prism/prism_fg_inpaint.comp
 new file mode 100644
-index 00000000..55901337
+index 0000000..5590133
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_inpaint.comp
 @@ -0,0 +1,72 @@
@@ -7815,7 +7862,7 @@ index 00000000..55901337
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp b/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp
 new file mode 100644
-index 00000000..1fbc0415
+index 0000000..1fbc041
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_inpaint_pyr.comp
 @@ -0,0 +1,82 @@
@@ -7903,7 +7950,7 @@ index 00000000..1fbc0415
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_ui.comp b/src/freedreno/vulkan/prism/prism_fg_ui.comp
 new file mode 100644
-index 00000000..16fa01e2
+index 0000000..16fa01e
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_ui.comp
 @@ -0,0 +1,47 @@
@@ -7956,10 +8003,10 @@ index 00000000..16fa01e2
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_fg_warp.comp b/src/freedreno/vulkan/prism/prism_fg_warp.comp
 new file mode 100644
-index 00000000..ebfd6122
+index 0000000..a701626
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_fg_warp.comp
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,335 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -7968,14 +8015,14 @@ index 00000000..ebfd6122
 + *   ffx_frameinterpolation.h — computeInterpolatedColor()
 + * Copyright (C) 2026 Advanced Micro Devices, Inc. (MIT License)
 + *
-+ * Bidirectional Frame Interpolation — Wave64 Ballot + FP16 Fast Path:
-+ *   - FSR 3.1 NormalizedDot3 color similarity + single-sided out-of-bounds
-+ *     disocclusion fallback (uses valid prev or curr frame cleanly instead of
-+ *     smearing clamped screen borders).
-+ *   - Competes dilated foreground MV vs center MV using photometric similarity.
-+ *   - Snaps disoccluded regions cleanly to the unoccluded neighbor frame rather
-+ *     than blending a 50/50 ghost silhouette.
-+ *   - Preserves static UI/HUD via confidence + staticHint gate.
++ * Bidirectional Multi-Frame Interpolation (2x / 3x / 4x MFG) — Wave64 Ballot + FP16:
++ *   - Fused Track B HUD-less UI early-exit: stamps 1:1 HR K2+TSR UI directly and
++ *     skips MV warp, disocclusion, and inpainting on UI pixels (eliminates separate
++ *     full-res pipe_fg_ui pass + barrier per generated frame!).
++ *   - Alpha-aware 3x/4x anti-ghosting: asymmetric motion-distance confidence bias
++ *     and temporally-nearer disocclusion anchor eliminate double-vision trails and
++ *     forward-snapping edges at t=1/3, t=2/3, t=1/4, t=3/4.
++ *   - FSR 3.1 NormalizedDot3 similarity + single-sided out-of-bounds fallback.
 + *   - Zero shared memory, zero barriers on Adreno 830 Wave64.
 + */
 +#version 460
@@ -7983,6 +8030,7 @@ index 00000000..ebfd6122
 +#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
 +#extension GL_KHR_shader_subgroup_basic : require
 +#extension GL_KHR_shader_subgroup_ballot : require
++#extension GL_KHR_shader_subgroup_shuffle : require
 +#include "prism_defines.h"
 +
 +layout(local_size_x = 8, local_size_y = 8) in;
@@ -8004,6 +8052,9 @@ index 00000000..ebfd6122
 +    uint indPad;
 +    uvec4 tiles[];
 +};
++layout(set = 0, binding = 11) uniform sampler2D u_currHud;
++layout(set = 0, binding = 12) uniform sampler2D u_currHudless;
++layout(set = 0, binding = 13) uniform sampler2D u_srHud;
 +
 +layout(push_constant) uniform PC {
 +    prism_fg_args pc;
@@ -8039,6 +8090,7 @@ index 00000000..ebfd6122
 +    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 +    bool inImg = (px.x < int(pc.dst_w) && px.y < int(pc.dst_h));
 +    bool useMv = (pc.flags & PRISM_FLAG_USE_MV) != 0u;
++    bool useHudless = (pc.flags & PRISM_FLAG_HUDLESS) != 0u;
 +
 +    /* Uniform fast-exit on hard scene cut */
 +    if (!useMv && textureLod(u_scd, vec2(0.5), 0.0).r > 0.5) {
@@ -8052,168 +8104,226 @@ index 00000000..ebfd6122
 +    f16vec3 outCol = f16vec3(0.0);
 +    bool isHole = false;
 +    bool validRep = false;
++    bool uiDone = false;
++    bool canSharpen = false;
 +
 +    if (inImg) {
 +        vec2 uv = (vec2(px) + 0.5) * vec2(pc.inv_dst_w, pc.inv_dst_h);
-+        vec4 dil = textureLod(u_mvDilated, uv, 0.0);
-+        vec4 rawC = vec4(0.0);
-+        bool fetchedC = false;
-+        if (!useMv) {
-+            rawC = textureLod(u_mvCenter, uv, 0.0);
-+            fetchedC = true;
-+        } else if (float16_t(dil.z) > float16_t(0.01)) {
-+            rawC = textureLod(u_mvCenter, uv, 0.0);
-+            fetchedC = true;
-+        }
-+        float16_t mvSpread = float16_t(dil.z);
-+        float16_t conf = float16_t(useMv ? 1.0 : rawC.z);
-+        float16_t staticHud = float16_t(useMv ? 0.0 : rawC.w);
 +
-+        if (conf < float16_t(0.15) || staticHud > float16_t(0.75)) {
-+            outCol = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
-+            validRep = true;
-+            imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
-+        } else {
-+            float16_t a = float16_t(clamp(pc.alpha, 0.0, 1.0));
-+            float16_t oneMinusA = float16_t(1.0) - a;
-+            vec2 mvD = dil.xy;
-+            vec2 mvC = fetchedC ? decodeMv(rawC.xy) : mvD;
-+            vec2 dstPxScale = vec2(float(pc.dst_w), float(pc.dst_h));
-+
-+            bool sameMv = !fetchedC;
-+            if (fetchedC) {
-+                vec2 dMvPx = (mvD - mvC) * dstPxScale;
-+                sameMv = (dot(dMvPx, dMvPx) < 0.04);
-+            }
-+
-+            vec2 uvCurr = uv - mvD * float(oneMinusA);
-+            vec2 uvPrev = uv + mvD * float(a);
-+            bool inCurr = all(greaterThanEqual(uvCurr, vec2(0.0))) && all(lessThanEqual(uvCurr, vec2(1.0)));
-+            bool inPrev = all(greaterThanEqual(uvPrev, vec2(0.0))) && all(lessThanEqual(uvPrev, vec2(1.0)));
-+            bool inBounds = inCurr && inPrev;
-+
-+            vec2 fC = fract(uvCurr * dstPxScale) - 0.5;
-+            vec2 fP = fract(uvPrev * dstPxScale) - 0.5;
-+            vec2 invDst = vec2(pc.inv_dst_w, pc.inv_dst_h);
-+            vec2 sCurr = (all(lessThan(abs(fC), vec2(0.03)))) ? (uvCurr - fC * invDst) : uvCurr;
-+            vec2 sPrev = (all(lessThan(abs(fP), vec2(0.03)))) ? (uvPrev - fP * invDst) : uvPrev;
-+            f16vec3 cCurr = f16vec3(textureLod(u_currHi, clamp(sCurr, 0.0, 1.0), 0.0).rgb);
-+            f16vec3 cPrev = f16vec3(textureLod(u_prevHi, clamp(sPrev, 0.0, 1.0), 0.0).rgb);
-+            float16_t err = colorDist(cCurr, cPrev) + (inBounds ? float16_t(0.0) : float16_t(0.35));
-+            vec2 mv = mvD;
-+
-+            if (!sameMv) {
-+                vec2 uvCurrC = uv - mvC * float(oneMinusA);
-+                vec2 uvPrevC = uv + mvC * float(a);
-+                bool inCC = all(greaterThanEqual(uvCurrC, vec2(0.0))) && all(lessThanEqual(uvCurrC, vec2(1.0)));
-+                bool inPC = all(greaterThanEqual(uvPrevC, vec2(0.0))) && all(lessThanEqual(uvPrevC, vec2(1.0)));
-+                bool inC = inCC && inPC;
-+                f16vec3 cCurrC = f16vec3(textureLod(u_currHi, clamp(uvCurrC, 0.0, 1.0), 0.0).rgb);
-+                f16vec3 cPrevC = f16vec3(textureLod(u_prevHi, clamp(uvPrevC, 0.0, 1.0), 0.0).rgb);
-+                float16_t errC = colorDist(cCurrC, cPrevC) + (inC ? float16_t(0.0) : float16_t(0.35));
-+                if (errC <= err + float16_t(0.008)) {
-+                    mv = mvC;
-+                    inCurr = inCC;
-+                    inPrev = inPC;
-+                    inBounds = inC;
-+                    cCurr = cCurrC;
-+                    cPrev = cPrevC;
-+                    err = errC;
-+                }
-+            }
-+
-+            if (inBounds && err < float16_t(0.035) && mvSpread < float16_t(0.6)) {
-+                outCol = mix(cPrev, cCurr, a);
++        /* Fused Track B HUD-less UI fast path: stamp 1:1 HR super-resolved UI directly,
++         * avoiding wasted MV warp, false disocclusion holes, and a separate full-res pass! */
++        if (useHudless) {
++            f16vec3 cHud = f16vec3(textureLod(u_currHud, uv, 0.0).rgb);
++            f16vec3 cHl  = f16vec3(textureLod(u_currHudless, uv, 0.0).rgb);
++            f16vec3 diff = abs(cHud - cHl);
++            if (max(diff.r, max(diff.g, diff.b)) > float16_t(0.015)) {
++                outCol = f16vec3(textureLod(u_srHud, uv, 0.0).rgb);
 +                validRep = true;
++                uiDone = true;
 +                imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
-+            } else if (!inBounds && (inCurr || inPrev)) {
-+                /* FSR 3.1 single-sided disocclusion rule: use the valid frame instead of edge smear */
-+                outCol = inCurr ? cCurr : cPrev;
++            }
++        }
++
++        if (!uiDone) {
++            vec4 dil = textureLod(u_mvDilated, uv, 0.0);
++            vec4 rawC = vec4(0.0);
++            bool fetchedC = false;
++            if (!useMv) {
++                rawC = textureLod(u_mvCenter, uv, 0.0);
++                fetchedC = true;
++            } else if (float16_t(dil.z) > float16_t(0.01)) {
++                rawC = textureLod(u_mvCenter, uv, 0.0);
++                fetchedC = true;
++            }
++            float16_t mvSpread = float16_t(dil.z);
++            float16_t conf = float16_t(useMv ? 1.0 : rawC.z);
++            float16_t staticHud = float16_t(useMv ? 0.0 : rawC.w);
++
++            if (conf < float16_t(0.15) || staticHud > float16_t(0.75)) {
++                outCol = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
 +                validRep = true;
 +                imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
 +            } else {
-+                bool hasDep = (pc.has_depth != 0u);
-+                bool fastDone = false;
-+                if (useMv && hasDep && dot(mvC, mvC) < 1e-8) {
-+                    float d0 = textureLod(u_currDepth, uv, 0.0).r;
-+                    float dp0 = textureLod(u_prevDepth, uv, 0.0).r;
-+                    if (d0 > 0.0 && dp0 > 0.0 && abs(d0 - dp0) <= 0.05 * max(d0, dp0)) {
-+                        f16vec3 c0 = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
-+                        f16vec3 p0 = f16vec3(textureLod(u_prevHi, uv, 0.0).rgb);
-+                        if (colorDist(c0, p0) < float16_t(0.03)) {
-+                            outCol = c0;
-+                            validRep = true;
-+                            imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
-+                            fastDone = true;
-+                        }
++                float16_t a = float16_t(clamp(pc.alpha, 0.0, 1.0));
++                float16_t oneMinusA = float16_t(1.0) - a;
++                float16_t aNear = (a < float16_t(0.5)) ? float16_t(0.0) : float16_t(1.0);
++                /* 0.0 for 2x FG (alpha=0.5), 0.333 for 3x FG (1/3, 2/3), 0.5 for 4x FG */
++                float16_t asym = abs(a - float16_t(0.5)) * float16_t(2.0);
++
++                vec2 mvD = dil.xy;
++                vec2 mvC = fetchedC ? decodeMv(rawC.xy) : mvD;
++                vec2 dstPxScale = vec2(float(pc.dst_w), float(pc.dst_h));
++
++                bool sameMv = !fetchedC;
++                if (fetchedC) {
++                    vec2 dMvPx = (mvD - mvC) * dstPxScale;
++                    sameMv = (dot(dMvPx, dMvPx) < 0.04);
++                }
++
++                vec2 uvCurr = uv - mvD * float(oneMinusA);
++                vec2 uvPrev = uv + mvD * float(a);
++                bool inCurr = all(greaterThanEqual(uvCurr, vec2(0.0))) && all(lessThanEqual(uvCurr, vec2(1.0)));
++                bool inPrev = all(greaterThanEqual(uvPrev, vec2(0.0))) && all(lessThanEqual(uvPrev, vec2(1.0)));
++                bool inBounds = inCurr && inPrev;
++
++                vec2 fC = fract(uvCurr * dstPxScale) - 0.5;
++                vec2 fP = fract(uvPrev * dstPxScale) - 0.5;
++                vec2 invDst = vec2(pc.inv_dst_w, pc.inv_dst_h);
++                vec2 sCurr = (all(lessThan(abs(fC), vec2(0.06)))) ? (uvCurr - fC * invDst) : uvCurr;
++                vec2 sPrev = (all(lessThan(abs(fP), vec2(0.06)))) ? (uvPrev - fP * invDst) : uvPrev;
++                f16vec3 cCurr = f16vec3(textureLod(u_currHi, clamp(sCurr, 0.0, 1.0), 0.0).rgb);
++                f16vec3 cPrev = f16vec3(textureLod(u_prevHi, clamp(sPrev, 0.0, 1.0), 0.0).rgb);
++                float16_t err = colorDist(cCurr, cPrev) + (inBounds ? float16_t(0.0) : float16_t(0.35));
++                vec2 mv = mvD;
++
++                if (!sameMv) {
++                    vec2 uvCurrC = uv - mvC * float(oneMinusA);
++                    vec2 uvPrevC = uv + mvC * float(a);
++                    bool inCC = all(greaterThanEqual(uvCurrC, vec2(0.0))) && all(lessThanEqual(uvCurrC, vec2(1.0)));
++                    bool inPC = all(greaterThanEqual(uvPrevC, vec2(0.0))) && all(lessThanEqual(uvPrevC, vec2(1.0)));
++                    bool inC = inCC && inPC;
++                    f16vec3 cCurrC = f16vec3(textureLod(u_currHi, clamp(uvCurrC, 0.0, 1.0), 0.0).rgb);
++                    f16vec3 cPrevC = f16vec3(textureLod(u_prevHi, clamp(uvPrevC, 0.0, 1.0), 0.0).rgb);
++                    float16_t errC = colorDist(cCurrC, cPrevC) + (inC ? float16_t(0.0) : float16_t(0.35));
++                    if (errC <= err + float16_t(0.008)) {
++                        mv = mvC;
++                        inCurr = inCC;
++                        inPrev = inPC;
++                        inBounds = inC;
++                        cCurr = cCurrC;
++                        cPrev = cPrevC;
++                        err = errC;
 +                    }
 +                }
 +
-+                if (!fastDone) {
-+                    uvCurr = clamp(uv - mv * float(oneMinusA), 0.0, 1.0);
-+                    uvPrev = clamp(uv + mv * float(a), 0.0, 1.0);
-+                    vec2 mvAtPrev = decodeMv(textureLod(u_mvCenter, uvPrev, 0.0).xy);
-+                    vec2 mvAtCurr = decodeMv(textureLod(u_mvCenter, uvCurr, 0.0).xy);
-+                    float maxDiffPx = max(length((mvAtPrev - mv) * dstPxScale), length((mvAtCurr - mv) * dstPxScale));
-+                    float16_t mvCons = float16_t(exp(-maxDiffPx * 0.09));
-+                    float16_t sim = normDot3(cPrev, cCurr);
-+
-+                    float16_t depthOk = float16_t(1.0);
-+                    bool prevCloser = false;
-+                    bool currCloser = false;
-+                    if (hasDep && inBounds) {
-+                        float dC = textureLod(u_currDepth, uvCurr, 0.0).r;
-+                        float dP = textureLod(u_prevDepth, uvPrev, 0.0).r;
-+                        if (dC > 0.0 && dP > 0.0) {
-+                            float relD = abs(dC - dP) / max(max(dC, dP), 1e-3);
-+                            depthOk = float16_t(clamp(1.0 - max(relD - 0.06, 0.0) * 5.0, 0.0, 1.0));
-+                            if (relD > 0.14) {
-+                                if ((pc.flags & PRISM_FLAG_DEPTH_INVERTED) != 0u) {
-+                                    prevCloser = (dP > dC);
-+                                    currCloser = (dC > dP);
-+                                } else {
-+                                    prevCloser = (dP < dC);
-+                                    currCloser = (dC < dP);
-+                                }
++                if (inBounds && err < float16_t(0.035) && mvSpread < float16_t(0.6)) {
++                    outCol = mix(cPrev, cCurr, a);
++                    validRep = true;
++                    canSharpen = true;
++                } else if (!inBounds && (inCurr || inPrev)) {
++                    /* FSR 3.1 single-sided disocclusion rule: use the valid frame instead of edge smear */
++                    outCol = inCurr ? cCurr : cPrev;
++                    validRep = true;
++                    imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++                } else if (inBounds && err > float16_t(0.45) && mvSpread > float16_t(6.0)) {
++                    /* Unflagged cut / flash / huge motion discontinuity: snap cleanly to nearer frame */
++                    outCol = (a < float16_t(0.5)) ? cPrev : cCurr;
++                    validRep = true;
++                    imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++                } else {
++                    bool hasDep = (pc.has_depth != 0u);
++                    bool fastDone = false;
++                    if (useMv && hasDep && dot(mvC, mvC) < 1e-8) {
++                        float d0 = textureLod(u_currDepth, uv, 0.0).r;
++                        float dp0 = textureLod(u_prevDepth, uv, 0.0).r;
++                        if (d0 > 0.0 && dp0 > 0.0 && abs(d0 - dp0) <= 0.05 * max(d0, dp0)) {
++                            f16vec3 c0 = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++                            f16vec3 p0 = f16vec3(textureLod(u_prevHi, uv, 0.0).rgb);
++                            if (colorDist(c0, p0) < float16_t(0.03)) {
++                                outCol = mix(p0, c0, a);
++                                validRep = true;
++                                imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++                                fastDone = true;
 +                            }
 +                        }
 +                    }
 +
-+                    float16_t inpaintW = float16_t(0.0);
-+                    float16_t agree = float16_t(exp(-float(err) * 7.5)) * mix(float16_t(0.4), float16_t(1.0), mvCons) * sim * depthOk * conf;
-+                    if (prevCloser && !currCloser) {
-+                        outCol = cCurr;
-+                        if (err > float16_t(0.28) && colorDist(cCurr, f16vec3(textureLod(u_currHi, uv, 0.0).rgb)) > float16_t(0.22))
-+                            inpaintW = float16_t(0.45);
-+                    } else if (currCloser && !prevCloser) {
-+                        outCol = cPrev;
-+                        if (err > float16_t(0.28) && colorDist(cPrev, f16vec3(textureLod(u_currHi, uv, 0.0).rgb)) > float16_t(0.22))
-+                            inpaintW = float16_t(0.45);
-+                    } else {
-+                        outCol = mix(cPrev, cCurr, a);
-+                        if (!inBounds) {
-+                            outCol = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
-+                            inpaintW = float16_t(0.90);
-+                        } else if (agree < float16_t(0.32)) {
-+                            /* Disoccluded / mismatched MV: snap cleanly to whichever frame matches real pos */
-+                            f16vec3 cReal = f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
-+                            f16vec3 cBest = (colorDist(cCurr, cReal) <= colorDist(cPrev, cReal)) ? cCurr : cPrev;
-+                            float16_t tHole = clamp((float16_t(0.32) - agree) * float16_t(3.125), float16_t(0.0), float16_t(1.0));
-+                            outCol = mix(outCol, cBest, tHole);
-+                            inpaintW = tHole * float16_t(0.75);
++                    if (!fastDone) {
++                        uvCurr = clamp(uv - mv * float(oneMinusA), 0.0, 1.0);
++                        uvPrev = clamp(uv + mv * float(a), 0.0, 1.0);
++                        vec2 mvAtPrev = decodeMv(textureLod(u_mvCenter, uvPrev, 0.0).xy);
++                        vec2 mvAtCurr = decodeMv(textureLod(u_mvCenter, uvCurr, 0.0).xy);
++                        float maxDiffPx = max(length((mvAtPrev - mv) * dstPxScale), length((mvAtCurr - mv) * dstPxScale));
++                        float16_t mvCons = float16_t(exp(-maxDiffPx * 0.09));
++                        float16_t sim = normDot3(cPrev, cCurr);
++
++                        float16_t depthOk = float16_t(1.0);
++                        bool prevCloser = false;
++                        bool currCloser = false;
++                        if (hasDep && inBounds) {
++                            float dC = textureLod(u_currDepth, uvCurr, 0.0).r;
++                            float dP = textureLod(u_prevDepth, uvPrev, 0.0).r;
++                            if (dC > 0.0 && dP > 0.0) {
++                                float relD = abs(dC - dP) / max(max(dC, dP), 1e-3);
++                                depthOk = float16_t(clamp(1.0 - max(relD - 0.05, 0.0) * 5.5, 0.0, 1.0));
++                                if (relD > 0.11) {
++                                    if ((pc.flags & PRISM_FLAG_DEPTH_INVERTED) != 0u) {
++                                        prevCloser = (dP > dC);
++                                        currCloser = (dC > dP);
++                                    } else {
++                                        prevCloser = (dP < dC);
++                                        currCloser = (dC < dP);
++                                    }
++                                }
++                            }
 +                        }
-+                    }
-+                    outCol = clamp(outCol, min(cPrev, cCurr) - f16vec3(0.02), max(cPrev, cCurr) + f16vec3(0.02));
-+                    if (inpaintW > float16_t(0.02)) {
-+                        isHole = true;
-+                        imageStore(u_fgWork, px, vec4(vec3(outCol), float(inpaintW)));
-+                    } else {
-+                        validRep = true;
-+                        imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++
++                        float16_t inpaintW = float16_t(0.0);
++                        float16_t agree = float16_t(exp(-float(err) * 7.5)) * mix(float16_t(0.4), float16_t(1.0), mvCons) * sim * depthOk * conf;
++                        if (prevCloser && !currCloser) {
++                            outCol = cCurr;
++                            if (err > float16_t(0.28) && colorDist(cCurr, f16vec3(textureLod(u_currHi, uv, 0.0).rgb)) > float16_t(0.22))
++                                inpaintW = float16_t(0.45);
++                        } else if (currCloser && !prevCloser) {
++                            outCol = cPrev;
++                            if (err > float16_t(0.28) && colorDist(cPrev, f16vec3(textureLod(u_prevHi, uv, 0.0).rgb)) > float16_t(0.22))
++                                inpaintW = float16_t(0.45);
++                        } else {
++                            /* 3x/4x MFG anti-ghosting: bias blend weight toward temporally nearer
++                             * frame when photometric error or MV inconsistency rises (suppresses
++                             * double-vision trails at t=1/3, t=2/3 while keeping smooth motion linear). */
++                            float16_t errExcess = max(err - float16_t(0.045), float16_t(0.0));
++                            float16_t nearBias = clamp(
++                                errExcess * float16_t(4.5) + (float16_t(1.0) - mvCons) * float16_t(0.45),
++                                float16_t(0.0),
++                                float16_t(0.25) + float16_t(0.65) * asym);
++                            float16_t blendA = mix(a, aNear, nearBias);
++                            outCol = mix(cPrev, cCurr, blendA);
++
++                            if (!inBounds) {
++                                outCol = (a < float16_t(0.5))
++                                    ? f16vec3(textureLod(u_prevHi, uv, 0.0).rgb)
++                                    : f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++                                inpaintW = float16_t(0.90);
++                            } else if (agree < float16_t(0.32)) {
++                                /* Temporally-nearer disocclusion anchor (fixes 3x forward-snap at t=1/3) */
++                                f16vec3 cAnchor = (a < float16_t(0.5))
++                                    ? f16vec3(textureLod(u_prevHi, uv, 0.0).rgb)
++                                    : f16vec3(textureLod(u_currHi, uv, 0.0).rgb);
++                                f16vec3 cBest = (colorDist(cCurr, cAnchor) <= colorDist(cPrev, cAnchor)) ? cCurr : cPrev;
++                                float16_t tHole = clamp((float16_t(0.32) - agree) * float16_t(3.125), float16_t(0.0), float16_t(1.0));
++                                outCol = mix(outCol, cBest, tHole);
++                                inpaintW = tHole * float16_t(0.70);
++                            }
++                        }
++                        outCol = clamp(outCol, min(cPrev, cCurr) - f16vec3(0.02), max(cPrev, cCurr) + f16vec3(0.02));
++                        if (inpaintW > float16_t(0.02)) {
++                            isHole = true;
++                            imageStore(u_fgWork, px, vec4(vec3(outCol), float(inpaintW)));
++                        } else {
++                            validRep = true;
++                            imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
++                        }
 +                    }
 +                }
 +            }
 +        }
++    }
++
++    /* Zero-bandwidth Wave64 2x2 quad micro-contrast restoration on bilinearly-warped
++     * clean pixels: recovers ~22% crispness lost by sub-pixel warp so 3x MFG never
++     * pulses sharp->soft->soft->sharp across generated sub-frames! */
++    f16vec3 nbrH = f16vec3(subgroupShuffleXor(vec3(outCol), 1u));
++    f16vec3 nbrV = f16vec3(subgroupShuffleXor(vec3(outCol), 8u));
++    bool nbrHOk = subgroupShuffleXor(canSharpen, 1u);
++    bool nbrVOk = subgroupShuffleXor(canSharpen, 8u);
++    if (canSharpen) {
++        if (nbrHOk && nbrVOk) {
++            f16vec3 avgNbr = (nbrH + nbrV) * float16_t(0.5);
++            f16vec3 detail = clamp(outCol - avgNbr, f16vec3(-0.055), f16vec3(0.055));
++            outCol = max(outCol + detail * float16_t(0.24), f16vec3(0.0));
++        }
++        imageStore(u_dstOut, px, vec4(vec3(outCol), 1.0));
 +    }
 +
 +    uvec4 hMask = subgroupBallot(isHole);
@@ -8234,7 +8344,7 @@ index 00000000..ebfd6122
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_flow.comp b/src/freedreno/vulkan/prism/prism_flow.comp
 new file mode 100644
-index 00000000..61a7a734
+index 0000000..61a7a73
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_flow.comp
 @@ -0,0 +1,258 @@
@@ -8498,7 +8608,7 @@ index 00000000..61a7a734
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_flow_smooth.comp b/src/freedreno/vulkan/prism/prism_flow_smooth.comp
 new file mode 100644
-index 00000000..5f1c9a56
+index 0000000..5f1c9a5
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_flow_smooth.comp
 @@ -0,0 +1,86 @@
@@ -8590,7 +8700,7 @@ index 00000000..5f1c9a56
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_luma.comp b/src/freedreno/vulkan/prism/prism_luma.comp
 new file mode 100644
-index 00000000..c43d15df
+index 0000000..c43d15d
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_luma.comp
 @@ -0,0 +1,28 @@
@@ -8624,7 +8734,7 @@ index 00000000..c43d15df
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_luma_ds.comp b/src/freedreno/vulkan/prism/prism_luma_ds.comp
 new file mode 100644
-index 00000000..68d26f5f
+index 0000000..68d26f5
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_luma_ds.comp
 @@ -0,0 +1,33 @@
@@ -8663,7 +8773,7 @@ index 00000000..68d26f5f
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_nn_in.comp b/src/freedreno/vulkan/prism/prism_nn_in.comp
 new file mode 100644
-index 00000000..52007097
+index 0000000..5200709
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_nn_in.comp
 @@ -0,0 +1,29 @@
@@ -8698,7 +8808,7 @@ index 00000000..52007097
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_scd.comp b/src/freedreno/vulkan/prism/prism_scd.comp
 new file mode 100644
-index 00000000..4c8d83b7
+index 0000000..4c8d83b
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_scd.comp
 @@ -0,0 +1,92 @@
@@ -8796,7 +8906,7 @@ index 00000000..4c8d83b7
 +}
 diff --git a/src/freedreno/vulkan/prism/prism_tsr_sr.comp b/src/freedreno/vulkan/prism/prism_tsr_sr.comp
 new file mode 100644
-index 00000000..ad4934a1
+index 0000000..ad4934a
 --- /dev/null
 +++ b/src/freedreno/vulkan/prism/prism_tsr_sr.comp
 @@ -0,0 +1,341 @@
@@ -9142,7 +9252,7 @@ index 00000000..ad4934a1
 +    imageStore(u_dstColor, ivec2(px), vec4(sharpCol, 1.0));
 +}
 diff --git a/src/freedreno/vulkan/tu_acceleration_structure.cc b/src/freedreno/vulkan/tu_acceleration_structure.cc
-index b139384a..660ae921 100644
+index b139384..660ae92 100644
 --- a/src/freedreno/vulkan/tu_acceleration_structure.cc
 +++ b/src/freedreno/vulkan/tu_acceleration_structure.cc
 @@ -36,6 +36,14 @@ static const uint32_t encode_spv[] = {
@@ -9821,7 +9931,7 @@ index b139384a..660ae921 100644
     fprintf(stderr, "\tgeometry ID: %d\n", node->geometry_id);
     bool aabb = node->type_flags & TU_NODE_TYPE_AABB;
 diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autotune.cc
-index ce8927f3..244b1ed3 100644
+index ce8927f..244b1ed 100644
 --- a/src/freedreno/vulkan/tu_autotune.cc
 +++ b/src/freedreno/vulkan/tu_autotune.cc
 @@ -267,7 +267,12 @@ tu_autotune::get_env_config()
@@ -9839,7 +9949,7 @@ index ce8927f3..244b1ed3 100644
        std::string_view algo_strv;
  
 diff --git a/src/freedreno/vulkan/tu_buffer.cc b/src/freedreno/vulkan/tu_buffer.cc
-index 1ff45db2..2f646c52 100644
+index 1ff45db..2f646c5 100644
 --- a/src/freedreno/vulkan/tu_buffer.cc
 +++ b/src/freedreno/vulkan/tu_buffer.cc
 @@ -208,7 +208,8 @@ tu_BindBufferMemory2(VkDevice device,
@@ -9853,7 +9963,7 @@ index 1ff45db2..2f646c52 100644
  #ifdef HAVE_PERFETTO
           tu_perfetto_log_bind_buffer(dev, buffer);
 diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
-index 129ef9b4..0e00ce5a 100644
+index 129ef9b..0e00ce5 100644
 --- a/src/freedreno/vulkan/tu_clear_blit.cc
 +++ b/src/freedreno/vulkan/tu_clear_blit.cc
 @@ -1216,6 +1216,8 @@ r3d_common(struct tu_cmd_buffer *cmd, struct tu_cs *cs, enum r3d_type type,
@@ -10887,7 +10997,7 @@ index 129ef9b4..0e00ce5a 100644
        }
     }
 diff --git a/src/freedreno/vulkan/tu_clear_blit.h b/src/freedreno/vulkan/tu_clear_blit.h
-index feffa542..de915644 100644
+index feffa54..de91564 100644
 --- a/src/freedreno/vulkan/tu_clear_blit.h
 +++ b/src/freedreno/vulkan/tu_clear_blit.h
 @@ -14,10 +14,13 @@
@@ -10927,7 +11037,7 @@ index feffa542..de915644 100644
  void
  tu_choose_gmem_layout(struct tu_cmd_buffer *cmd);
 diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
-index febf0fa2..480e12cf 100644
+index febf0fa..480e12c 100644
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
 @@ -12,12 +12,16 @@
@@ -16062,7 +16172,7 @@ index febf0fa2..480e12cf 100644
 +}
 +TU_GENX(tu_dgc_cs_wge_cntl_val);
 diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
-index 521ef52c..6078dd94 100644
+index 521ef52..6078dd9 100644
 --- a/src/freedreno/vulkan/tu_cmd_buffer.h
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.h
 @@ -59,6 +59,8 @@ struct tu_descriptor_state
@@ -16361,7 +16471,7 @@ index 521ef52c..6078dd94 100644
 +
  #endif /* TU_CMD_BUFFER_H */
 diff --git a/src/freedreno/vulkan/tu_common.h b/src/freedreno/vulkan/tu_common.h
-index 16a58e3a..8174eb97 100644
+index 16a58e3..8174eb9 100644
 --- a/src/freedreno/vulkan/tu_common.h
 +++ b/src/freedreno/vulkan/tu_common.h
 @@ -99,6 +99,7 @@
@@ -16389,7 +16499,7 @@ index 16a58e3a..8174eb97 100644
  #define TU_TEXEL_BUFFER_MAX_WIDTH (1u << 14)
  #define TU_TEXEL_BUFFER_MAX_HEIGHT (1u << 14)
 diff --git a/src/freedreno/vulkan/tu_cs.cc b/src/freedreno/vulkan/tu_cs.cc
-index 57508f82..2c1fffee 100644
+index 57508f8..2c1fffe 100644
 --- a/src/freedreno/vulkan/tu_cs.cc
 +++ b/src/freedreno/vulkan/tu_cs.cc
 @@ -9,6 +9,8 @@
@@ -16490,7 +16600,7 @@ index 57508f82..2c1fffee 100644
  
     if (cs->read_write.bo_count) {
 diff --git a/src/freedreno/vulkan/tu_cs.h b/src/freedreno/vulkan/tu_cs.h
-index 4c1bef2f..667f2bbd 100644
+index 4c1bef2..667f2bb 100644
 --- a/src/freedreno/vulkan/tu_cs.h
 +++ b/src/freedreno/vulkan/tu_cs.h
 @@ -117,6 +117,7 @@ struct tu_cs
@@ -16513,7 +16623,7 @@ index 4c1bef2f..667f2bbd 100644
  tu_cs_init_suballoc(struct tu_cs *cs, struct tu_device *device,
                      struct tu_suballoc_bo *bo);
 diff --git a/src/freedreno/vulkan/tu_descriptor_set.cc b/src/freedreno/vulkan/tu_descriptor_set.cc
-index 83aceee8..88a1dd23 100644
+index 83aceee..88a1dd2 100644
 --- a/src/freedreno/vulkan/tu_descriptor_set.cc
 +++ b/src/freedreno/vulkan/tu_descriptor_set.cc
 @@ -1925,3 +1925,124 @@ tu_UpdateDescriptorSetWithTemplate(
@@ -16642,7 +16752,7 @@ index 83aceee8..88a1dd23 100644
 +}
 +TU_GENX(tu_WriteResourceDescriptorsEXT);
 diff --git a/src/freedreno/vulkan/tu_descriptor_set.h b/src/freedreno/vulkan/tu_descriptor_set.h
-index c1d87946..02fbe8b3 100644
+index c1d8794..02fbe8b 100644
 --- a/src/freedreno/vulkan/tu_descriptor_set.h
 +++ b/src/freedreno/vulkan/tu_descriptor_set.h
 @@ -20,6 +20,11 @@
@@ -16658,7 +16768,7 @@ index c1d87946..02fbe8b3 100644
   * large numbers of descriptors (at least 2^16). This limit is based on
   * CP_LOAD_STATE6, which has a 28-bit field for the DWORD offset, so that
 diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
-index d735338c..09246933 100644
+index d735338..a2f4db0 100644
 --- a/src/freedreno/vulkan/tu_device.cc
 +++ b/src/freedreno/vulkan/tu_device.cc
 @@ -1,7 +1,8 @@
@@ -17368,7 +17478,7 @@ index d735338c..09246933 100644
        ((pdevice->info->chip >= 7) ? TU_API_VERSION :
           VK_MAKE_VERSION(1, 3, VK_HEADER_VERSION));
 -   props->driverVersion = vk_get_driver_version();
-+   props->driverVersion = VK_MAKE_VERSION(27, 0, 2);
++   props->driverVersion = VK_MAKE_VERSION(27, 0, 3);
     props->vendorID = pdevice->instance->drirc.debug.force_vk_vendor != 0 ?
                       pdevice->instance->drirc.debug.force_vk_vendor : 0x5143;
     props->deviceID = pdevice->dev_id.chip_id;
@@ -18434,7 +18544,7 @@ index d735338c..09246933 100644
 +   return vk_outarray_status(&out);
 +}
 diff --git a/src/freedreno/vulkan/tu_device.h b/src/freedreno/vulkan/tu_device.h
-index 0ef3a06d..bdbecf7a 100644
+index 0ef3a06..bdbecf7 100644
 --- a/src/freedreno/vulkan/tu_device.h
 +++ b/src/freedreno/vulkan/tu_device.h
 @@ -27,6 +27,7 @@
@@ -18587,7 +18697,7 @@ index 0ef3a06d..bdbecf7a 100644
     const struct tu_image_view *attachments[0];
 diff --git a/src/freedreno/vulkan/tu_dgc.cc b/src/freedreno/vulkan/tu_dgc.cc
 new file mode 100644
-index 00000000..9c7b1e9c
+index 0000000..9c7b1e9
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_dgc.cc
 @@ -0,0 +1,2289 @@
@@ -20881,7 +20991,7 @@ index 00000000..9c7b1e9c
 +}
 +TU_GENX(tu_CmdExecuteGeneratedCommandsEXT);
 diff --git a/src/freedreno/vulkan/tu_drirc_gen.py b/src/freedreno/vulkan/tu_drirc_gen.py
-index b46cc2f0..48abf940 100644
+index b46cc2f..48abf94 100644
 --- a/src/freedreno/vulkan/tu_drirc_gen.py
 +++ b/src/freedreno/vulkan/tu_drirc_gen.py
 @@ -126,6 +126,9 @@ def declare_options():
@@ -20895,7 +21005,7 @@ index b46cc2f0..48abf940 100644
  
      features_options = []
 diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
-index 4417f8b3..e23feb6d 100644
+index 4417f8b..e23feb6 100644
 --- a/src/freedreno/vulkan/tu_formats.cc
 +++ b/src/freedreno/vulkan/tu_formats.cc
 @@ -145,8 +145,9 @@ tu_physical_device_get_format_properties(
@@ -21130,7 +21240,7 @@ index 4417f8b3..e23feb6d 100644
                         physical_device->info->props.has_z24uint_s8uint);
  
 diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
-index ac092eb6..72dccfa1 100644
+index ac092eb..72dccfa 100644
 --- a/src/freedreno/vulkan/tu_image.cc
 +++ b/src/freedreno/vulkan/tu_image.cc
 @@ -260,6 +260,10 @@ tu_image_view_init(struct tu_device *device,
@@ -21514,7 +21624,7 @@ index ac092eb6..72dccfa1 100644
           }
        }
 diff --git a/src/freedreno/vulkan/tu_knl.cc b/src/freedreno/vulkan/tu_knl.cc
-index e2b0a14e..b1b4111d 100644
+index e2b0a14..b1b4111 100644
 --- a/src/freedreno/vulkan/tu_knl.cc
 +++ b/src/freedreno/vulkan/tu_knl.cc
 @@ -118,9 +118,41 @@ tu_bo_init_dmabuf(struct tu_device *dev,
@@ -21573,7 +21683,7 @@ index e2b0a14e..b1b4111d 100644
  }
  
 diff --git a/src/freedreno/vulkan/tu_knl.h b/src/freedreno/vulkan/tu_knl.h
-index 99049cb8..417c9a1b 100644
+index 99049cb..417c9a1 100644
 --- a/src/freedreno/vulkan/tu_knl.h
 +++ b/src/freedreno/vulkan/tu_knl.h
 @@ -63,6 +63,7 @@ struct tu_bo {
@@ -21613,7 +21723,7 @@ index 99049cb8..417c9a1b 100644
  tu_bo_export_dmabuf(struct tu_device *dev, struct tu_bo *bo);
  
 diff --git a/src/freedreno/vulkan/tu_knl_drm_msm.cc b/src/freedreno/vulkan/tu_knl_drm_msm.cc
-index 2a588877..a78bcf15 100644
+index 2a58887..a78bcf1 100644
 --- a/src/freedreno/vulkan/tu_knl_drm_msm.cc
 +++ b/src/freedreno/vulkan/tu_knl_drm_msm.cc
 @@ -144,8 +144,10 @@ msm_device_check_status(struct tu_device *device)
@@ -21719,7 +21829,7 @@ index 2a588877..a78bcf15 100644
     tu_drm_set_debuginfo(fd);
  
 diff --git a/src/freedreno/vulkan/tu_lrz.cc b/src/freedreno/vulkan/tu_lrz.cc
-index ca0298a3..2c4ade0e 100644
+index ca0298a..2c4ade0 100644
 --- a/src/freedreno/vulkan/tu_lrz.cc
 +++ b/src/freedreno/vulkan/tu_lrz.cc
 @@ -929,6 +929,9 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
@@ -21809,7 +21919,7 @@ index ca0298a3..2c4ade0e 100644
     }
 diff --git a/src/freedreno/vulkan/tu_nir_lower_barycentric.cc b/src/freedreno/vulkan/tu_nir_lower_barycentric.cc
 new file mode 100644
-index 00000000..295f9555
+index 0000000..295f955
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_nir_lower_barycentric.cc
 @@ -0,0 +1,1089 @@
@@ -22904,7 +23014,7 @@ index 00000000..295f9555
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_cooperative_matrix.cc b/src/freedreno/vulkan/tu_nir_lower_cooperative_matrix.cc
 new file mode 100644
-index 00000000..96348207
+index 0000000..9634820
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_nir_lower_cooperative_matrix.cc
 @@ -0,0 +1,507 @@
@@ -23417,7 +23527,7 @@ index 00000000..96348207
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_mesh.cc b/src/freedreno/vulkan/tu_nir_lower_mesh.cc
 new file mode 100755
-index 00000000..93ae2e29
+index 0000000..93ae2e2
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_nir_lower_mesh.cc
 @@ -0,0 +1,1309 @@
@@ -24731,7 +24841,7 @@ index 00000000..93ae2e29
 +   return false;
 +}
 diff --git a/src/freedreno/vulkan/tu_nir_lower_ray_query.cc b/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
-index d03a9670..596683c9 100644
+index d03a967..596683c 100644
 --- a/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
 +++ b/src/freedreno/vulkan/tu_nir_lower_ray_query.cc
 @@ -21,6 +21,7 @@ enum rq_intersection_var_index {
@@ -26889,7 +26999,7 @@ index d03a9670..596683c9 100644
  
     if (progress)
 diff --git a/src/freedreno/vulkan/tu_pass.cc b/src/freedreno/vulkan/tu_pass.cc
-index 847f7d93..fce71b87 100644
+index 847f7d9..fce71b8 100644
 --- a/src/freedreno/vulkan/tu_pass.cc
 +++ b/src/freedreno/vulkan/tu_pass.cc
 @@ -934,6 +934,54 @@ tu_render_pass_gmem_config(struct tu_render_pass *pass,
@@ -27322,7 +27432,7 @@ index 847f7d93..fce71b87 100644
  tu_GetRenderAreaGranularity(VkDevice _device,
                              VkRenderPass renderPass,
 diff --git a/src/freedreno/vulkan/tu_pass.h b/src/freedreno/vulkan/tu_pass.h
-index dceebd5a..96d30f5f 100644
+index dceebd5..96d30f5 100644
 --- a/src/freedreno/vulkan/tu_pass.h
 +++ b/src/freedreno/vulkan/tu_pass.h
 @@ -45,6 +45,8 @@ struct tu_subpass_attachment
@@ -27352,7 +27462,7 @@ index dceebd5a..96d30f5f 100644
     uint32_t min_cpp;
     uint64_t autotune_hash;
 diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
-index 7ddec136..e67b8879 100644
+index 7ddec13..e67b887 100644
 --- a/src/freedreno/vulkan/tu_pipeline.cc
 +++ b/src/freedreno/vulkan/tu_pipeline.cc
 @@ -18,6 +18,7 @@
@@ -29236,7 +29346,7 @@ index 7ddec136..e67b8879 100644
 +   return VK_SUCCESS;
 +}
 diff --git a/src/freedreno/vulkan/tu_pipeline.h b/src/freedreno/vulkan/tu_pipeline.h
-index f9b4c7c0..3f8bf14a 100644
+index f9b4c7c..3f8bf14 100644
 --- a/src/freedreno/vulkan/tu_pipeline.h
 +++ b/src/freedreno/vulkan/tu_pipeline.h
 @@ -63,14 +63,25 @@ struct tu_disable_fs
@@ -29419,7 +29529,7 @@ index f9b4c7c0..3f8bf14a 100644
                            struct vk_multiview_state *mv,
 diff --git a/src/freedreno/vulkan/tu_pipeline_rt.cc b/src/freedreno/vulkan/tu_pipeline_rt.cc
 new file mode 100644
-index 00000000..8e3316ce
+index 0000000..8e3316c
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_pipeline_rt.cc
 @@ -0,0 +1,2815 @@
@@ -32240,10 +32350,10 @@ index 00000000..8e3316ce
 +TU_GENX(tu_CmdTraceRaysIndirect2KHR);
 diff --git a/src/freedreno/vulkan/tu_prism.cc b/src/freedreno/vulkan/tu_prism.cc
 new file mode 100644
-index 00000000..eb5cc13e
+index 0000000..88566f5
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.cc
-@@ -0,0 +1,4118 @@
+@@ -0,0 +1,4182 @@
 +/*
 + * Copyright (C) 2026 Project ChromaOS Contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -32457,6 +32567,9 @@ index 00000000..eb5cc13e
 +   bool fg_depth_valid[2];
 +   bool luma_half_valid[2];
 +   bool scd_valid;
++   bool fg_dilated_valid;
++   uint64_t fg_dilated_frame;
++   VkImageView fg_dilated_mv_view;
 +
 +   VkDescriptorSetLayout dsl_nn_in;
 +   VkPipelineLayout pl_nn_in;
@@ -32959,13 +33072,43 @@ index 00000000..eb5cc13e
 +   device->vk.dispatch_table.CmdPipelineBarrier2(cmd_buf, &dep);
 +}
 +
++static FILE *
++prism_open_model_file(const char *path, char *resolved, size_t rsz)
++{
++   FILE *fp = fopen(path, "rb");
++   if (fp) {
++      snprintf(resolved, rsz, "%s", path);
++      return fp;
++   }
++   /* Inside Steam Linux Runtime (pressure-vessel / srt-bwrap), host /usr is at /run/host/usr */
++   if (strncmp(path, "/usr/", 5) == 0) {
++      snprintf(resolved, rsz, "/run/host%s", path);
++      fp = fopen(resolved, "rb");
++      if (fp)
++         return fp;
++   }
++   /* Also check $HOME/.local/share/chromaos/prism/<basename> (1:1 visible inside containers) */
++   const char *home = getenv("HOME");
++   const char *base = strrchr(path, '/');
++   if (home && *home && base && base[1]) {
++      snprintf(resolved, rsz, "%s/.local/share/chromaos/prism/%s", home, base + 1);
++      fp = fopen(resolved, "rb");
++      if (fp)
++         return fp;
++   }
++   return NULL;
++}
++
 +static bool
 +prism_load_sr_unet_v2(struct tu_device *device, struct tu_prism_session *s)
 +{
 +   const char *path = getenv("PRISM_SR_MODEL");
++   char resolved[512] = "";
 +   FILE *fp = NULL;
 +   if (path && *path) {
-+      fp = fopen(path, "rb");
++      fp = prism_open_model_file(path, resolved, sizeof(resolved));
++      if (fp)
++         path = resolved;
 +   } else {
 +      static const char *const kDefaultModels[] = {
 +         "/usr/share/chromaos/prism/prism_k2_flash_fp16.bin",
@@ -32979,9 +33122,9 @@ index 00000000..eb5cc13e
 +         "/var/tmp/prismd/prism_sr_unet_v2_fp16.bin",
 +      };
 +      for (size_t i = 0; i < sizeof(kDefaultModels) / sizeof(kDefaultModels[0]); i++) {
-+         fp = fopen(kDefaultModels[i], "rb");
++         fp = prism_open_model_file(kDefaultModels[i], resolved, sizeof(resolved));
 +         if (fp) {
-+            path = kDefaultModels[i];
++            path = resolved;
 +            break;
 +         }
 +      }
@@ -33939,8 +34082,8 @@ index 00000000..eb5cc13e
 +      if (nn_res_env && sscanf(nn_res_env, "%ux%u", &rw, &rh) == 2 && rw >= 128u && rh >= 64u) {
 +         s->nn_pw = (rw + 15u) & ~15u;
 +         s->nn_ph = (rh + 15u) & ~15u;
-+      } else if (sw > 960u || sh > 640u) {
-+         /* Keep neural GI field fast & smooth when base render is 900p/1280p+ */
++      } else if (sw >= 960u || sh >= 640u) {
++         /* Keep neural SR fast & smooth when base render is 640p/720p/900p+ */
 +         s->nn_pw = 576u;
 +         s->nn_ph = 384u;
 +      }
@@ -34090,6 +34233,9 @@ index 00000000..eb5cc13e
 +      ds_bind(8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
 +      ds_bind(9, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE),
 +      ds_bind(10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
++      ds_bind(11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(12, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
++      ds_bind(13, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
 +   };
 +   const VkDescriptorSetLayoutBinding b_fg_pyr[] = {
 +      ds_bind(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
@@ -34133,7 +34279,7 @@ index 00000000..eb5cc13e
 +                                     sizeof(struct prism_flow_args),
 +                                     &s->dsl_scd, &s->pl_scd, &s->pipe_scd);
 +   if (res == VK_SUCCESS)
-+      res = prism_build_compute_pipe(device, "prism_fg_dilate_v1", b_fg_dil, 3,
++      res = prism_build_compute_pipe(device, "prism_fg_dilate_v2", b_fg_dil, 3,
 +                                     prism_fg_dilate_spv, sizeof(prism_fg_dilate_spv),
 +                                     sizeof(struct prism_fg_args),
 +                                     &s->dsl_fg_dilate, &s->pl_fg_dilate, &s->pipe_fg_dilate);
@@ -34153,7 +34299,7 @@ index 00000000..eb5cc13e
 +                                     sizeof(struct prism_conv_args),
 +                                     &s->dsl_conv, &s->pl_conv, &s->pipe_conv);
 +   if (res == VK_SUCCESS)
-+      res = prism_build_compute_pipe(device, "prism_fg_v3", b_fg, 11,
++      res = prism_build_compute_pipe(device, "prism_fg_v5", b_fg, 14,
 +                                     prism_fg_warp_spv, sizeof(prism_fg_warp_spv),
 +                                     sizeof(struct prism_fg_args),
 +                                     &s->dsl_fg, &s->pl_fg, &s->pipe_fg);
@@ -34535,9 +34681,14 @@ index 00000000..eb5cc13e
 +         s->scd_valid = true;
 +      }
 +
++      bool use_hudless_fg = ((pInfo->flags & PRISM_FLAG_HUDLESS) != 0) &&
++                            pInfo->hudlessView != VK_NULL_HANDLE &&
++                            pInfo->srcColorView != VK_NULL_HANDLE;
 +      uint32_t fg_flags = pInfo->flags;
 +      if (!use_mv_fg)
 +         fg_flags &= ~PRISM_FLAG_USE_MV;
++      if (!use_hudless_fg)
++         fg_flags &= ~PRISM_FLAG_HUDLESS;
 +      struct prism_fg_args pc = {
 +         .dst_w = dw,
 +         .dst_h = dh,
@@ -34557,7 +34708,9 @@ index 00000000..eb5cc13e
 +         .pad0 = 0u,
 +      };
 +
-+      /* Step 1: Reset indirect header IN PARALLEL with fg_dilate, then single merged barrier! */
++      /* Step 1: Reset indirect header; run fg_dilate ONLY ONCE per real frame (reused on 3x/4x MFG sub-frames!) */
++      bool reuse_dilated = s->fg_dilated_valid && (s->fg_dilated_frame == s->frames_exec) &&
++                           (s->fg_dilated_mv_view == mv_view);
 +      const uint32_t ind_init[4] = { 0u, 1u, 1u, 0u };
 +      VkBufferMemoryBarrier2 bb_rst = {
 +         .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
@@ -34588,30 +34741,31 @@ index 00000000..eb5cc13e
 +         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
 +         .bufferMemoryBarrierCount = 1,
 +         .pBufferMemoryBarriers = &bb_rst,
-+         .imageMemoryBarrierCount = 1,
-+         .pImageMemoryBarriers = &ib_dil,
++         .imageMemoryBarrierCount = reuse_dilated ? 0u : 1u,
++         .pImageMemoryBarriers = reuse_dilated ? NULL : &ib_dil,
 +      };
 +      device->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &dep_rst);
 +      device->vk.dispatch_table.CmdUpdateBuffer(commandBuffer, s->fg_ind_buf.buffer, 0, sizeof(ind_init), ind_init);
-+      VkDescriptorImageInfo d_mvd_in  = { s->linear_sampler, mv_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+      VkDescriptorImageInfo d_mvd_dep = { s->linear_sampler, cur_dep_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+      VkDescriptorImageInfo d_mvd_out = { VK_NULL_HANDLE, s->flow_dilated.view, VK_IMAGE_LAYOUT_GENERAL };
-+      VkWriteDescriptorSet w_dil[3] = {
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_mvd_in },
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_mvd_dep },
-+         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_mvd_out },
-+      };
-+      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg_dilate);
-+      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg_dilate, 0, 3, w_dil);
-+      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_dilate, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-+      device->vk.dispatch_table.CmdDispatch(commandBuffer, (fw + 7u) / 8u, (fh + 7u) / 8u, 1);
++      if (!reuse_dilated) {
++         VkDescriptorImageInfo d_mvd_in  = { s->linear_sampler, mv_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_mvd_dep = { s->linear_sampler, cur_dep_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++         VkDescriptorImageInfo d_mvd_out = { VK_NULL_HANDLE, s->flow_dilated.view, VK_IMAGE_LAYOUT_GENERAL };
++         VkWriteDescriptorSet w_dil[3] = {
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_mvd_in },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &d_mvd_dep },
++            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &d_mvd_out },
++         };
++         device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg_dilate);
++         device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg_dilate, 0, 3, w_dil);
++         device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_dilate, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
++         device->vk.dispatch_table.CmdDispatch(commandBuffer, (fw + 7u) / 8u, (fh + 7u) / 8u, 1);
++         s->fg_dilated_valid = true;
++         s->fg_dilated_frame = s->frames_exec;
++         s->fg_dilated_mv_view = mv_view;
++      }
 +
-+      /* Single merged barrier: flow_dilated + fg_ind_buf + fg_work + pyr0 */
++      /* Single merged barrier: (optional flow_dilated) + fg_ind_buf + fg_work + pyr0 */
 +      VkImageMemoryBarrier2 ib_pre[3] = {
-+         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
-+           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-+           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-+           .image = s->flow_dilated.image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
 +         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, .srcAccessMask = 0,
 +           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
 +           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -34620,6 +34774,10 @@ index 00000000..eb5cc13e
 +           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
 +           .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
 +           .image = s->fg_inpaint[0].image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
++         { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT,
++           .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
++           .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++           .image = s->flow_dilated.image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } },
 +      };
 +      VkBufferMemoryBarrier2 bb_init = {
 +         .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
@@ -34637,12 +34795,12 @@ index 00000000..eb5cc13e
 +         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
 +         .bufferMemoryBarrierCount = 1,
 +         .pBufferMemoryBarriers = &bb_init,
-+         .imageMemoryBarrierCount = 3,
++         .imageMemoryBarrierCount = reuse_dilated ? 2u : 3u,
 +         .pImageMemoryBarriers = ib_pre,
 +      };
 +      device->vk.dispatch_table.CmdPipelineBarrier2(commandBuffer, &dep_init);
 +
-+      /* Step 2: Dual-candidate warp -> direct clean writes to dstColorView, hole tiles -> fg_work + ind_buf, pyr0 in smem */
++      /* Step 2: Dual-candidate warp + fused Track B HUD-less HR UI stamping! */
 +      VkDescriptorImageInfo di_prev = { s->linear_sampler, s->hi_hist[prv].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 +      VkDescriptorImageInfo di_curr = { s->linear_sampler, s->hi_hist[cur].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 +      VkDescriptorImageInfo di_mvc  = { s->linear_sampler, mv_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -34654,7 +34812,10 @@ index 00000000..eb5cc13e
 +      VkDescriptorImageInfo di_dst  = { VK_NULL_HANDLE, pInfo->dstColorView, VK_IMAGE_LAYOUT_GENERAL };
 +      VkDescriptorImageInfo di_p0w  = { VK_NULL_HANDLE, s->fg_inpaint[0].view, VK_IMAGE_LAYOUT_GENERAL };
 +      VkDescriptorBufferInfo db_ind = { s->fg_ind_buf.buffer, 0, s->fg_ind_buf.size };
-+      VkWriteDescriptorSet writes[11] = {
++      VkDescriptorImageInfo di_hud  = { s->linear_sampler, pInfo->srcColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_hl   = { s->linear_sampler, use_hudless_fg ? pInfo->hudlessView : pInfo->srcColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkDescriptorImageInfo di_sr   = { s->linear_sampler, (use_hudless_fg && s->fg_sr_hud_view) ? s->fg_sr_hud_view : pInfo->srcColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
++      VkWriteDescriptorSet writes[14] = {
 +         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_prev },
 +         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_curr },
 +         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_mvc },
@@ -34666,9 +34827,12 @@ index 00000000..eb5cc13e
 +         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 8, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di_dst },
 +         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 9, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &di_p0w },
 +         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 10, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &db_ind },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 11, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_hud },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 12, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_hl },
++         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 13, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di_sr },
 +      };
 +      device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg);
-+      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg, 0, 11, writes);
++      device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg, 0, 14, writes);
 +      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 +      device->vk.dispatch_table.CmdDispatch(commandBuffer, (dw + 7u) / 8u, (dh + 7u) / 8u, 1);
 +
@@ -34782,38 +34946,14 @@ index 00000000..eb5cc13e
 +      device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_inpaint, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 +      device->vk.dispatch_table.CmdDispatchIndirect(commandBuffer, s->fg_ind_buf.buffer, 0);
 +
-+      /* Track B HUD-less UI diff composite: stamp crisp HUD pixels where |withHud - hudless| > threshold */
-+      if ((pInfo->flags & PRISM_FLAG_HUDLESS) && pInfo->hudlessView != VK_NULL_HANDLE &&
-+          pInfo->srcColorView != VK_NULL_HANDLE) {
-+         VK_FROM_HANDLE(tu_image_view, dst_iv, pInfo->dstColorView);
-+         prism_img_barrier(device, commandBuffer, tu_image_to_handle(dst_iv->image),
-+                           VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
-+                           VK_ACCESS_2_SHADER_WRITE_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
-+                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-+         VkDescriptorImageInfo du_hud = { s->linear_sampler, pInfo->srcColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+         VkDescriptorImageInfo du_hl  = { s->linear_sampler, pInfo->hudlessView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+         VkDescriptorImageInfo du_dst = { VK_NULL_HANDLE, pInfo->dstColorView, VK_IMAGE_LAYOUT_GENERAL };
-+         VkDescriptorImageInfo du_sr  = { s->linear_sampler, s->fg_sr_hud_view ? s->fg_sr_hud_view : pInfo->srcColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-+         VkWriteDescriptorSet w_ui[4] = {
-+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &du_hud },
-+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &du_hl },
-+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &du_dst },
-+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &du_sr },
-+         };
-+         struct prism_fg_args upc = pc;
-+         upc.pad0 = 0u;
-+         device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe_fg_ui);
-+         device->vk.dispatch_table.CmdPushDescriptorSetKHR(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, s->pl_fg_ui, 0, 4, w_ui);
-+         device->vk.dispatch_table.CmdPushConstants(commandBuffer, s->pl_fg_ui, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(upc), &upc);
-+         device->vk.dispatch_table.CmdDispatch(commandBuffer, (dw + 7u) / 8u, (dh + 7u) / 8u, 1);
-+      }
-+
++      /* Track B HUD-less UI stamping is now fused into prism_fg_warp (Step 2) — zero extra full-res pass! */
 +      s->frames_gen++;
 +      tu_restore_compute_state(cmd, &saved);
 +      return;
 +   }
 +
-+   /* Advance ping-pong only on real frame TSR execution */
++   /* Advance ping-pong only on real frame TSR execution; invalidate cached FG dilation */
++   s->fg_dilated_valid = false;
 +   cur = (s->ping + 1u) & 1u;
 +   prv = cur ^ 1u;
 +   s->ping = cur;
@@ -35518,8 +35658,8 @@ index 00000000..eb5cc13e
 +   uint32_t dw = st->auto_dst_w;
 +   uint32_t dh = st->auto_dst_h;
 +   bool want_proxy = (dw != 0 && dh != 0 && sw >= 128 && sh >= 64 && !(sw >= dw && sh >= dh));
-+   /* Reserve extra spare images so FG + async pacer never starve AcquireNextImage */
-+   uint32_t extra_imgs = (st->auto_fg >= 2u) ? (st->auto_fg + 1u) : 0u;
++   /* Reserve extra spare images so 3x/4x MFG + pacer never starve AcquireNextImage */
++   uint32_t extra_imgs = (st->auto_fg >= 2u) ? (st->auto_fg + 2u) : 0u;
 +
 +   if (!want_proxy) {
 +      if (extra_imgs == 0u)
@@ -35806,8 +35946,18 @@ index 00000000..eb5cc13e
 +      }
 +   }
 +
-+   /* Acquire spare swapchain images with short timeout (6ms) to eliminate ~30-47% FG drops */
-+   uint32_t want_fg = (st->auto_fg >= 2u && st->auto_frames >= 1u && st->auto_fg_img) ? (st->auto_fg - 1u) : 0u;
++   /* Skip FG generation cleanly on Track B hard camera cuts (prevents 2-3 consecutive warped cut frames!) */
++   bool tb_cut_this_frame = false;
++   if (unlikely(st->trackb_active)) {
++      mtx_lock(&st->mtx);
++      tb_cut_this_frame = st->trackb_reset_pending;
++      mtx_unlock(&st->mtx);
++   }
++
++   /* Acquire spare swapchain images with short timeout (6ms) to eliminate FG drops */
++   uint32_t want_fg = (!tb_cut_this_frame && st->auto_fg >= 2u && st->auto_frames >= 1u && st->auto_fg_img)
++                         ? (st->auto_fg - 1u)
++                         : 0u;
 +   if (want_fg > 3u) want_fg = 3u;
 +   uint32_t n_fg = 0u;
 +   uint32_t fg_idx[3] = { 0u, 0u, 0u };
@@ -36112,6 +36262,23 @@ index 00000000..eb5cc13e
 +   } else {
 +      st->auto_pace_cap_ns = step_ns;
 +   }
++   /* Optional opt-in uncapped MFG inline spacing (CHROMAPRISM_MFG_PACE=1).
++    * Default off so CPU-bound uncapped games like CP2077 never stall their game thread;
++    * locked-cap pacing above (30/36/40/48/60/72 fps) and async PACE=1 remain active. */
++   static int mfg_pace_init = 0;
++   static bool mfg_pace_enable = false;
++   if (!mfg_pace_init) {
++      const char *me = getenv("CHROMAPRISM_MFG_PACE");
++      mfg_pace_enable = (me && me[0] == '1');
++      mfg_pace_init = 1;
++   }
++   if (st->auto_pace_mode == 2u && n_fg >= 2u && st->auto_pace_cap_ns == 0ULL &&
++       mfg_pace_enable && st->auto_ema_dt_ns > 0ULL && st->auto_ema_dt_ns < 38000000ULL) {
++      uint64_t mfg_step = (st->auto_ema_dt_ns * 6ULL) / ((uint64_t)(n_fg + 1u) * 10ULL);
++      if (mfg_step < 3500000ULL) mfg_step = 3500000ULL;
++      if (mfg_step > 7200000ULL) mfg_step = 7200000ULL;
++      st->auto_pace_cap_ns = mfg_step;
++   }
 +   st->auto_last_pace_ns = (st->auto_pace_mode == 2u) ? st->auto_pace_cap_ns : step_ns;
 +
 +   bool use_pacer = (st->auto_pace_mode == 1u) && n_fg > 0u;
@@ -36128,9 +36295,10 @@ index 00000000..eb5cc13e
 +      pthread_mutex_unlock(&st->pacer_mtx);
 +   }
 +
-+   /* Generate intermediate FG v2 frames BEFORE real frame (chronological order!) */
++   /* Step A: Record & QueueSubmit ALL n_fg intermediate frames BACK-TO-BACK first so the GPU
++    * executes TSR -> FG1 -> FG2 continuously at full speed with ZERO CPU-sleep bubble! */
 +   uint32_t fg_submitted = 0u;
-+   uint64_t frame_sleep_ns = 0ULL;
++   VkSemaphore fg_pres_sems[3] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
 +   for (uint32_t k = 0; k < n_fg; k++) {
 +      VkCommandBuffer fcb = st->auto_fg_cmd[slot][k];
 +      device->vk.dispatch_table.ResetCommandBuffer(fcb, 0);
@@ -36200,8 +36368,14 @@ index 00000000..eb5cc13e
 +         break;
 +      st->auto_fg_fence_used[slot][k] = true;
 +      st->auto_fg_gen++;
++      fg_pres_sems[fg_submitted] = fg_pres_sem;
 +      fg_submitted++;
++   }
 +
++   /* Step B: Present the already-submitted FG frames in chronological order with smooth pacing */
++   uint64_t frame_sleep_ns = 0ULL;
++   for (uint32_t k = 0; k < fg_submitted; k++) {
++      VkSemaphore fg_pres_sem = fg_pres_sems[k];
 +      if (use_pacer && st->pacer_started) {
 +         pthread_mutex_lock(&st->pacer_mtx);
 +         if (st->pacer_count < 16u) {
@@ -36364,7 +36538,7 @@ index 00000000..eb5cc13e
 +}
 diff --git a/src/freedreno/vulkan/tu_prism.h b/src/freedreno/vulkan/tu_prism.h
 new file mode 100644
-index 00000000..793951ec
+index 0000000..793951e
 --- /dev/null
 +++ b/src/freedreno/vulkan/tu_prism.h
 @@ -0,0 +1,203 @@
@@ -36572,7 +36746,7 @@ index 00000000..793951ec
 +
 +#endif /* TU_PRISM_H */
 diff --git a/src/freedreno/vulkan/tu_query_pool.cc b/src/freedreno/vulkan/tu_query_pool.cc
-index a982a577..8a9f1676 100644
+index a982a57..8a9f167 100644
 --- a/src/freedreno/vulkan/tu_query_pool.cc
 +++ b/src/freedreno/vulkan/tu_query_pool.cc
 @@ -37,7 +37,8 @@
@@ -36913,7 +37087,7 @@ index a982a577..8a9f1676 100644
     for (uint32_t i = 0; i < accelerationStructureCount; ++i) {
        uint32_t query = i + firstQuery;
 diff --git a/src/freedreno/vulkan/tu_sampler.cc b/src/freedreno/vulkan/tu_sampler.cc
-index 2743773d..7935849f 100644
+index 2743773..7935849 100644
 --- a/src/freedreno/vulkan/tu_sampler.cc
 +++ b/src/freedreno/vulkan/tu_sampler.cc
 @@ -9,84 +9,61 @@
@@ -37282,7 +37456,7 @@ index 2743773d..7935849f 100644
 +   mtx_unlock(&device->mutex);
 +}
 diff --git a/src/freedreno/vulkan/tu_sampler.h b/src/freedreno/vulkan/tu_sampler.h
-index c69e1144..ade2f077 100644
+index c69e114..ade2f07 100644
 --- a/src/freedreno/vulkan/tu_sampler.h
 +++ b/src/freedreno/vulkan/tu_sampler.h
 @@ -20,6 +20,12 @@ struct tu_sampler {
@@ -37299,7 +37473,7 @@ index c69e1144..ade2f077 100644
                                 VK_OBJECT_TYPE_SAMPLER)
  
 diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
-index c383d49f..c9b39d00 100644
+index c383d49..c9b39d0 100644
 --- a/src/freedreno/vulkan/tu_shader.cc
 +++ b/src/freedreno/vulkan/tu_shader.cc
 @@ -7,11 +7,16 @@
@@ -39629,7 +39803,7 @@ index c383d49f..c9b39d00 100644
        ralloc_free(const_cast<struct ir3_shader_variant *>(shader->variant));
     if (shader->safe_const_variant)
 diff --git a/src/freedreno/vulkan/tu_shader.h b/src/freedreno/vulkan/tu_shader.h
-index 168dba68..4c71f800 100644
+index 168dba6..4c71f80 100644
 --- a/src/freedreno/vulkan/tu_shader.h
 +++ b/src/freedreno/vulkan/tu_shader.h
 @@ -12,6 +12,8 @@
@@ -39930,7 +40104,7 @@ index 168dba68..4c71f800 100644
  tu_lower_nir(struct tu_device *dev,
               nir_shader *nir,
 diff --git a/src/freedreno/vulkan/tu_suballoc.cc b/src/freedreno/vulkan/tu_suballoc.cc
-index 81eadc8d..e66649c0 100644
+index 81eadc8..e66649c 100644
 --- a/src/freedreno/vulkan/tu_suballoc.cc
 +++ b/src/freedreno/vulkan/tu_suballoc.cc
 @@ -104,6 +104,23 @@ tu_suballoc_bo_alloc(struct tu_suballoc_bo *suballoc_bo,
@@ -39958,7 +40132,7 @@ index 81eadc8d..e66649c0 100644
  tu_suballoc_bo_free(struct tu_suballocator *suballoc, struct tu_suballoc_bo *bo)
  {
 diff --git a/src/freedreno/vulkan/tu_suballoc.h b/src/freedreno/vulkan/tu_suballoc.h
-index 0c82d0b6..3846e7f1 100644
+index 0c82d0b..3846e7f 100644
 --- a/src/freedreno/vulkan/tu_suballoc.h
 +++ b/src/freedreno/vulkan/tu_suballoc.h
 @@ -52,6 +52,10 @@ VkResult
@@ -39973,7 +40147,7 @@ index 0c82d0b6..3846e7f1 100644
  tu_suballoc_bo_map(struct tu_suballoc_bo *bo);
  
 diff --git a/src/freedreno/vulkan/tu_util.cc b/src/freedreno/vulkan/tu_util.cc
-index aa11946d..a6049e2c 100644
+index aa11946..a6049e2 100644
 --- a/src/freedreno/vulkan/tu_util.cc
 +++ b/src/freedreno/vulkan/tu_util.cc
 @@ -542,6 +542,29 @@ tu_framebuffer_init_tiling_config(struct tu_framebuffer *fb,
@@ -40007,7 +40181,7 @@ index aa11946d..a6049e2c 100644
  }
  
 diff --git a/src/freedreno/vulkan/tu_util.h b/src/freedreno/vulkan/tu_util.h
-index c212db40..58c61cf4 100644
+index c212db4..58c61cf 100644
 --- a/src/freedreno/vulkan/tu_util.h
 +++ b/src/freedreno/vulkan/tu_util.h
 @@ -147,7 +147,7 @@ tu_framebuffer_get_tiling_config(struct tu_framebuffer *fb,
@@ -40050,7 +40224,7 @@ index c212db40..58c61cf4 100644
  
  static inline enum a3xx_rop_code
 diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
-index a5c5f52e..588de7f8 100644
+index a5c5f52..588de7f 100644
 --- a/src/gallium/drivers/freedreno/freedreno_screen.c
 +++ b/src/gallium/drivers/freedreno/freedreno_screen.c
 @@ -384,6 +384,7 @@ fd_init_compute_caps(struct fd_screen *screen)
@@ -40062,7 +40236,7 @@ index a5c5f52e..588de7f8 100644
     caps->max_mem_alloc_size = caps->max_global_size;
  
 diff --git a/src/gallium/frontends/rusticl/api/device.rs b/src/gallium/frontends/rusticl/api/device.rs
-index dee5c132..c65e6428 100644
+index dee5c13..c65e642 100644
 --- a/src/gallium/frontends/rusticl/api/device.rs
 +++ b/src/gallium/frontends/rusticl/api/device.rs
 @@ -192,8 +192,9 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
@@ -40078,7 +40252,7 @@ index dee5c132..c65e6428 100644
                  dev.screen().device_luid().unwrap_or_default(),
              ),
 diff --git a/src/gallium/frontends/rusticl/core/device.rs b/src/gallium/frontends/rusticl/core/device.rs
-index 264e5c6a..b80e60af 100644
+index 264e5c6..b80e60a 100644
 --- a/src/gallium/frontends/rusticl/core/device.rs
 +++ b/src/gallium/frontends/rusticl/core/device.rs
 @@ -39,6 +39,7 @@ use std::ops::Deref;
@@ -40146,7 +40320,7 @@ index 264e5c6a..b80e60af 100644
          #[cfg(not(test))]
          let mut devs: Vec<_> = load_screens().filter_map(Device::new).collect();
 diff --git a/src/gallium/frontends/rusticl/core/kernel.rs b/src/gallium/frontends/rusticl/core/kernel.rs
-index c7bc48c5..7df67cb4 100644
+index c7bc48c..7df67cb 100644
 --- a/src/gallium/frontends/rusticl/core/kernel.rs
 +++ b/src/gallium/frontends/rusticl/core/kernel.rs
 @@ -1062,10 +1062,6 @@ fn compile_nir_variant(
@@ -40201,7 +40375,7 @@ index c7bc48c5..7df67cb4 100644
       * other things we depend on
       */
 diff --git a/src/gallium/frontends/rusticl/mesa/compiler/nir.rs b/src/gallium/frontends/rusticl/mesa/compiler/nir.rs
-index cfec091f..2e7635c8 100644
+index cfec091..2e7635c 100644
 --- a/src/gallium/frontends/rusticl/mesa/compiler/nir.rs
 +++ b/src/gallium/frontends/rusticl/mesa/compiler/nir.rs
 @@ -503,6 +503,10 @@ impl NirShader {
@@ -40216,7 +40390,7 @@ index cfec091f..2e7635c8 100644
  
  impl Clone for NirShader {
 diff --git a/src/gallium/frontends/rusticl/meson.build b/src/gallium/frontends/rusticl/meson.build
-index bfd39c49..221fd659 100644
+index bfd39c4..221fd65 100644
 --- a/src/gallium/frontends/rusticl/meson.build
 +++ b/src/gallium/frontends/rusticl/meson.build
 @@ -352,17 +352,39 @@ rusticl_mesa_bindings = rust.bindgen(
@@ -40277,7 +40451,7 @@ index bfd39c49..221fd659 100644
    ],
    dependencies: [
 diff --git a/src/gallium/frontends/rusticl/rusticl_nir.c b/src/gallium/frontends/rusticl/rusticl_nir.c
-index 66b3ed8f..2393b72a 100644
+index 66b3ed8..2393b72 100644
 --- a/src/gallium/frontends/rusticl/rusticl_nir.c
 +++ b/src/gallium/frontends/rusticl/rusticl_nir.c
 @@ -269,3 +269,206 @@ bool rusticl_fix_libclc(nir_shader *shader)
@@ -40488,7 +40662,7 @@ index 66b3ed8f..2393b72a 100644
 +    return progress;
 +}
 diff --git a/src/gallium/frontends/rusticl/rusticl_nir.h b/src/gallium/frontends/rusticl/rusticl_nir.h
-index 614a164b..a0e0351f 100644
+index 614a164..a0e0351 100644
 --- a/src/gallium/frontends/rusticl/rusticl_nir.h
 +++ b/src/gallium/frontends/rusticl/rusticl_nir.h
 @@ -22,3 +22,6 @@ bool rusticl_lower_intrinsics(nir_shader *nir, struct rusticl_lower_state *state
@@ -40499,7 +40673,7 @@ index 614a164b..a0e0351f 100644
 +bool rusticl_uses_float64(nir_shader *nir);
 +bool rusticl_lower_doubles(nir_shader *nir, const nir_shader *softfp64);
 diff --git a/src/gallium/include/pipe/p_defines.h b/src/gallium/include/pipe/p_defines.h
-index 36179bb0..3b6bd4e9 100644
+index 36179bb..3b6bd4e 100644
 --- a/src/gallium/include/pipe/p_defines.h
 +++ b/src/gallium/include/pipe/p_defines.h
 @@ -856,6 +856,7 @@ struct pipe_compute_caps {
@@ -40511,7 +40685,7 @@ index 36179bb0..3b6bd4e9 100644
  
  struct pipe_mesh_caps {
 diff --git a/src/vulkan/registry/vk.xml b/src/vulkan/registry/vk.xml
-index dafb6603..84c32817 100644
+index dafb660..84c3281 100644
 --- a/src/vulkan/registry/vk.xml
 +++ b/src/vulkan/registry/vk.xml
 @@ -88,6 +88,7 @@ branch of the member gitlab server.
@@ -40542,7 +40716,7 @@ index dafb6603..84c32817 100644
      <formats>
          <format name="VK_FORMAT_R4G4_UNORM_PACK8" class="8-bit" blockSize="1" texelsPerBlock="1" packed="8">
 diff --git a/src/vulkan/runtime/bvh/leaf.h b/src/vulkan/runtime/bvh/leaf.h
-index 5d39f551..1765c38b 100644
+index 5d39f55..1765c38 100644
 --- a/src/vulkan/runtime/bvh/leaf.h
 +++ b/src/vulkan/runtime/bvh/leaf.h
 @@ -257,15 +257,22 @@ main(void)
@@ -40579,7 +40753,7 @@ index 5d39f551..1765c38b 100644
     }
  }
 diff --git a/src/vulkan/runtime/bvh/morton_sort.comp b/src/vulkan/runtime/bvh/morton_sort.comp
-index 0db8fef5..4990dfdf 100644
+index 0db8fef..4990dfd 100644
 --- a/src/vulkan/runtime/bvh/morton_sort.comp
 +++ b/src/vulkan/runtime/bvh/morton_sort.comp
 @@ -116,10 +116,10 @@ compare_key64_gt(key64_id_pair a, key64_id_pair b)
@@ -40636,7 +40810,7 @@ index 0db8fef5..4990dfdf 100644
              test_kv = local_kvs[i ^ delta];
  
 diff --git a/src/vulkan/runtime/vk_shader.h b/src/vulkan/runtime/vk_shader.h
-index 00c5989d..38a02c97 100644
+index 00c5989..38a02c9 100644
 --- a/src/vulkan/runtime/vk_shader.h
 +++ b/src/vulkan/runtime/vk_shader.h
 @@ -72,6 +72,8 @@ int vk_shader_cmp_rt_stages(mesa_shader_stage a, mesa_shader_stage b);

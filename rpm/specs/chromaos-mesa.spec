@@ -4,7 +4,7 @@
 %global mesa_commit c2d46a57663d350251897cd992104dee64c81ff7
 
 Name:           chromaos-mesa
-Version:        27.0.2
+Version:        27.0.3
 Release:        1.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
@@ -302,6 +302,25 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 27.0.3-1.chromaos
+- Release ChromaVK 27.0.3 (VK_MAKE_VERSION(27, 0, 3)) with 3x/4x Multi-Frame
+  Generation (MFG) quality & efficiency overhaul:
+  - prism_fg_warp (v5): fuse Track B HUD-less 1:1 HR UI stamping directly into
+    the warp pass (eliminates separate full-res pipe_fg_ui pass + barrier per
+    generated frame), add 3x/4x alpha-aware asymmetric anti-ghosting, temporally-
+    nearer disocclusion anchor, and zero-bandwidth Wave64 2x2 quad micro-contrast
+    restoration with neighbor gating (eliminates 3x sharpness pulsing)
+  - prism_fg_dilate (v2): extend Wave64 subgroupShuffle dilation to 3x3 + +-2
+    cross (12 neighbors, +-32 dst px coverage) and reuse flow_dilated across all
+    3x/4x sub-frames of the same real frame
+  - tu_prism: batch-submit all FG sub-frames back-to-back before present, add
+    Track B hard scene-cut guard (zero warped cut frames), auto-resolve PRISM
+    model paths inside Steam Pressure Vessel containers (/run/host/usr/... and
+    ~/.local/share/chromaos/prism/), and lower automatic NN SR 576x384 threshold
+    to >= 960x640
+  - 00-turnip-defaults.conf: remove default tu_split_indexed_draws WFI stalls on
+    Cyberpunk2077.exe (remains opt-in via TU_DIAGNOSTIC_SPLIT_INDEXED=1)
+
 * Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 27.0.2-1.chromaos
 - Release ChromaVK 27.0.2 (VK_MAKE_VERSION(27, 0, 2)) synced to upstream Mesa
   c2d46a57663d350251897cd992104dee64c81ff7 (267 upstream commits) plus 17
