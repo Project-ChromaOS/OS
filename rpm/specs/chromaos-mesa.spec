@@ -1,11 +1,11 @@
 %global debug_package %{nil}
 %global _lto_cflags %{nil}
 %global __meson_auto_features auto
-%global mesa_commit 2cb8e8d37358242a068e7449ced9058890141538
+%global mesa_commit c2d46a57663d350251897cd992104dee64c81ff7
 
 Name:           chromaos-mesa
-Version:        27.0.0
-Release:        34.chromaos%{?dist}
+Version:        27.0.2
+Release:        1.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,28 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 27.0.2-1.chromaos
+- Release ChromaVK 27.0.2 (VK_MAKE_VERSION(27, 0, 2)) synced to upstream Mesa
+  c2d46a57663d350251897cd992104dee64c81ff7 (267 upstream commits) plus 17
+  curated Adreno 830 / UE5 / IR3 / memory fixes ported from Droid-Deck/Drivers:
+  - tu/a830: split long indexed triangle-list draws (6144-index chunks + WFI)
+    for Cyberpunk2077.exe to fix Adreno 830 RBBM/GPC GPU hang (Mesa #17166)
+  - tu/a8xx: RB_RESOLVE_CR_CNTL=1, VS/PS SP hysteresis, GRAS_LRZ_COLOR_COMP_MASK,
+    GRAS_LRZ_CNTL reset after flush, SP_GFX/CS_BINDLESS_INVALIDATE, cube map
+    direction sanitization
+  - nir/tu/ir3: 32-bit offset wrap in nir_lower_explicit_io (UE5 Nanite SSBOs),
+    flush before suspended dynamic render pass chains (UE5 Nanite/VSM),
+    uniform subgroupShuffle broadcast + mixed divergent lowering, re-emit
+    dynamic draw state after static pipelines, early-Z for safe FragDepth
+    directions without LRZ
+  - tu/memory: serialize retained LTO NIR, release oversized CS BOs on reset,
+    100ms MemAvailable cache + 1/8 RAM system reserve, return unused pipeline/
+    shader suballocator tail memory
+  - upstream c2d46a57: userspace IOVA allocation / FD_BO_NO_VMA / coarse-grain
+    SVM, SSBO range emulation (TLOU2 Remastered / AC Syndicate / Ubisoft Anvil),
+    VS state invalidation for indirect driver_params UBO, QCTDD04741152 fix,
+    rusticl SPV_KHR_float_controls2 & SPV_INTEL_fp_fast_math_mode
+
 * Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-34.chromaos
 - Add PRISM K2 neural super-resolution support: PRSN v6 (PRISM K2 Pro 600K, 19L)
   and PRSN v7 (PRISM K2-Flash 367K, 16L, 4.85x lower FLOPs) with True 2x2
