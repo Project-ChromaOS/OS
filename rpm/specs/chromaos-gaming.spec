@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           chromaos-gaming
-Version:        1.3.0
+Version:        1.3.1
 Release:        1.chromaos%{?dist}
 Summary:        Chroma Gaming control panel for PRISM K2 super-resolution, 2x/3x/4x FG, Track B FSR3 hijack, and FEX
 License:        GPL-3.0-or-later
@@ -32,6 +32,11 @@ install -D -m 0644 %{_sourcedir}/chromaos-gaming.desktop %{buildroot}%{_datadir}
 %{_datadir}/applications/chromaos-gaming.desktop
 
 %changelog
+* Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 1.3.1-1.chromaos
+- Explicitly pass VKD3D_CONFIG=nodxr when DXR 1.2 toggle is unchecked so
+  vkd3d-proton does not auto-enable DXR on Adreno 830 and crash UE4/DX12
+  RTX games such as Bright Memory on startup
+
 * Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 1.3.0-1.chromaos
 - Add one-click PRISM Track B FSR 3 hijack toggle (auto-detects games with
   amd_fidelityfx_framegeneration_dx12.dll, backs up .orig, injects/restores

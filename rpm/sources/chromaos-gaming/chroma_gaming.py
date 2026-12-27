@@ -886,7 +886,7 @@ class ChromaGamingWindow(QMainWindow):
 
         # Card 4: Driver, HUD & Power
         c_sys, f_sys = self._make_card("驱动特性 · 监控 HUD · 性能档")
-        self.chk_dxr = QCheckBox("启用 DXR 1.2 光追 (VKD3D_CONFIG=dxr12,dxr11)")
+        self.chk_dxr = QCheckBox("启用 DXR 1.2 光追 (关闭时自动 nodxr，防 UE4/DX12 崩溃)")
         self.chk_hud = QCheckBox("启动时自动开启 Chroma HUD 小飞机")
         f_sys.addWidget(self.chk_dxr, 0, 0, 1, 2)
         f_sys.addWidget(self.chk_hud, 0, 2, 1, 2)
@@ -1124,6 +1124,8 @@ class ChromaGamingWindow(QMainWindow):
                 env["PRISM_ENH_STRENGTH"] = f"{p['prism_enh_strength']:.2f}"
         if p["dxr12"]:
             env["VKD3D_CONFIG"] = "dxr12,dxr11"
+        else:
+            env["VKD3D_CONFIG"] = "nodxr"
         fex_mode = p.get("fex_mode", "off")
         if fex_mode in ("safe", "evmd"):
             env["FEX_PROFILESTATS"] = "0"
