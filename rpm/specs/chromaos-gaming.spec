@@ -1,15 +1,17 @@
 %global debug_package %{nil}
 
 Name:           chromaos-gaming
-Version:        1.2.0
+Version:        1.3.0
 Release:        1.chromaos%{?dist}
-Summary:        Chroma Gaming control panel for PRISM K2 super-resolution, FG, and FEX
+Summary:        Chroma Gaming control panel for PRISM K2 super-resolution, 2x/3x/4x FG, Track B FSR3 hijack, and FEX
 License:        GPL-3.0-or-later
 URL:            https://github.com/Project-ChromaOS
 BuildArch:      noarch
 
 Requires:       python3
 Requires:       python3-pyqt6
+Recommends:     chromaos-prism >= 2.0.0
+Recommends:     chromaos-prism-ffx >= 1.0.0
 
 %description
 Per-game launcher and PRISM K2-Flash / K2 Pro 600K neural super-resolution,
@@ -30,6 +32,15 @@ install -D -m 0644 %{_sourcedir}/chromaos-gaming.desktop %{buildroot}%{_datadir}
 %{_datadir}/applications/chromaos-gaming.desktop
 
 %changelog
+* Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 1.3.0-1.chromaos
+- Add one-click PRISM Track B FSR 3 hijack toggle (auto-detects games with
+  amd_fidelityfx_framegeneration_dx12.dll, backs up .orig, injects/restores
+  chromaos-prism-ffx shim automatically on launch)
+- Add Recommends: chromaos-prism-ffx >= 1.0.0 and chromaos-prism >= 2.0.0
+- Add K2-Flash 1280p 3x MFG preset and 576x384 NN SR resolution option
+- Include FEX_MULTIBLOCK=1, FEX_X87REDUCEDPRECISION=1, FEX_VECTORTSOENABLED=0,
+  and FEX_MEMCPYSETTSOENABLED=0 in EVMD fast-CPU profile
+
 * Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 1.2.0-1.chromaos
 - Package Chroma Gaming panel with PRISM K2-Flash (PRSN v7) and K2 Pro 600K (PRSN v6) selectors
 - Add PRISM_NN_RES resolution control and one-click K2-Flash / K2 Pro 1280p 2x presets

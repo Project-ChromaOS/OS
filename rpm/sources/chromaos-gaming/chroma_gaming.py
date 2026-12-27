@@ -49,6 +49,8 @@ HOME = pathlib.Path.home()
 STEAM_DIR = HOME / ".local/share/Steam"
 STEAMAPPS_DIR = STEAM_DIR / "steamapps"
 PRISM_MODEL_DIR = pathlib.Path("/usr/share/chromaos/prism")
+PRISM_FFX_SHIM = pathlib.Path("/usr/share/chromaos/prism-ffx/amd_fidelityfx_framegeneration_dx12.dll")
+FFX_FG_DLL_NAME = "amd_fidelityfx_framegeneration_dx12.dll"
 CONFIG_DIR = HOME / ".config/chroma-gaming"
 PROFILES_PATH = CONFIG_DIR / "profiles.json"
 
@@ -85,6 +87,7 @@ DEFAULT_PROFILE: dict[str, Any] = {
     "prism_nn_interval": 2,
     "prism_enh": False,
     "prism_enh_strength": 0.85,
+    "trackb_ffx": True,
     "dxr12": False,
     "auto_hud": True,
     "hud_corner": "top-left",
@@ -96,6 +99,28 @@ DEFAULT_PROFILE: dict[str, Any] = {
 }
 
 PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
+    "k2_flash_1280p_3x": (
+        "K2-Flash 1280p·3×",
+        {
+            "use_gamescope": True,
+            "render_res": "960x640",
+            "scale_filter": "linear",
+            "prism_enabled": True,
+            "prism_mode": "1280p",
+            "prism_fg": 3,
+            "prism_sharp": 0.0,
+            "prism_npu": False,
+            "prism_nn_sr": True,
+            "prism_sr_model": "/usr/share/chromaos/prism/prism_k2_flash_fp16.bin",
+            "prism_nn_res": "576x384",
+            "prism_nn_interval": 2,
+            "prism_enh": False,
+            "trackb_ffx": True,
+            "dxr12": False,
+            "auto_hud": True,
+            "gpu_freq": "1100000000",
+        },
+    ),
     "k2_flash_1280p": (
         "K2-Flash 1280p·2×",
         {
@@ -109,9 +134,10 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "prism_npu": False,
             "prism_nn_sr": True,
             "prism_sr_model": "/usr/share/chromaos/prism/prism_k2_flash_fp16.bin",
-            "prism_nn_res": "",
+            "prism_nn_res": "576x384",
             "prism_nn_interval": 2,
             "prism_enh": False,
+            "trackb_ffx": True,
             "dxr12": False,
             "auto_hud": True,
             "gpu_freq": "1100000000",
@@ -808,6 +834,11 @@ class ChromaGamingWindow(QMainWindow):
         sharp_row.addWidget(self.lbl_sharp)
         f_prism.addWidget(QLabel("RCAS 锐化"), 2, 2)
         f_prism.addLayout(sharp_row, 2, 3)
+        self.chk_trackb = QCheckBox("劫持游戏 FSR 3 帧生成 (PRISM Track B · 真引擎 MV/无 UI)")
+        self.lbl_trackb_status = QLabel("")
+        self.lbl_trackb_status.setObjectName("muted")
+        f_prism.addWidget(self.chk_trackb, 3, 0, 1, 2)
+        f_prism.addWidget(self.lbl_trackb_status, 3, 2, 1, 2)
         cards_lay.addWidget(c_prism)
 
         # Card 3: PRISM K2 Neural SR & NPU Enhance
@@ -824,8 +855,9 @@ class ChromaGamingWindow(QMainWindow):
             self.cmb_model.addItem(label, path)
         self.cmb_nn_res = QComboBox()
         for val, lbl in (
-            ("", "自动满分辨率 (K2-Flash 推荐)"),
-            ("640x432", "640×432 (3:2 均衡高帧)"),
+            ("", "自动 (≥640p 自动 576×384)"),
+            ("576x384", "576×384 (3:2 K2-Flash 黄金均衡)"),
+            ("640x432", "640×432 (3:2 高清)"),
             ("480x320", "480×320 (3:2 极速 · K2 Pro 推荐)"),
             ("480x272", "480×272 (16:9 极速)"),
         ):
@@ -939,7 +971,7 @@ class ChromaGamingWindow(QMainWindow):
 
         # Wire live preview updates
         for w in (
-            self.chk_gs, self.chk_prism, self.chk_npu, self.chk_nn_sr,
+            self.chk_gs, self.chk_prism, self.chk_trackb, self.chk_npu, self.chk_nn_sr,
             self.chk_enh, self.chk_dxr, self.chk_hud,
         ):
             w.toggled.connect(self._on_control_changed)
@@ -1023,6 +1055,7 @@ class ChromaGamingWindow(QMainWindow):
 
         self.chk_npu.setChecked(bool(p.get("prism_npu", False)))
         self.chk_nn_sr.setChecked(bool(p.get("prism_nn_sr", False)))
+        self.chk_trackb.setChecked(bool(p.get("trackb_ffx", True)))
         self._set_combo_data(self.cmb_model, p.get("prism_sr_model", ""))
         self._set_combo_data(self.cmb_nn_res, p.get("prism_nn_res", ""))
         self.spn_nn_int.setValue(int(p.get("prism_nn_interval", 2)))
@@ -1057,6 +1090,7 @@ class ChromaGamingWindow(QMainWindow):
             "prism_nn_interval": int(self.spn_nn_int.value()),
             "prism_enh": self.chk_enh.isChecked(),
             "prism_enh_strength": round(self.sld_enh.value() / 100.0, 2),
+            "trackb_ffx": self.chk_trackb.isChecked(),
             "dxr12": self.chk_dxr.isChecked(),
             "auto_hud": self.chk_hud.isChecked(),
             "hud_corner": self.cmb_hud_corner.currentData() or "top-left",
@@ -1096,6 +1130,10 @@ class ChromaGamingWindow(QMainWindow):
             env["FEX_MAXINST"] = "5000"
             env["FEX_SMCCHECKS"] = "0"
         if fex_mode == "evmd":
+            env["FEX_MULTIBLOCK"] = "1"
+            env["FEX_X87REDUCEDPRECISION"] = "1"
+            env["FEX_VECTORTSOENABLED"] = "0"
+            env["FEX_MEMCPYSETTSOENABLED"] = "0"
             gid = self.current_game.get("appid", "") if self.current_game else ""
             if gid == "1091500":
                 env["FEX_VOLATILEMETADATA"] = "1"
@@ -1128,10 +1166,11 @@ class ChromaGamingWindow(QMainWindow):
         pe = self.chk_prism.isChecked()
         for w in (
             self.cmb_prism_mode, self.cmb_fg, self.sld_sharp,
-            self.chk_npu, self.chk_nn_sr, self.chk_enh,
+            self.chk_trackb, self.chk_npu, self.chk_nn_sr, self.chk_enh,
             self.cmb_model, self.cmb_nn_res, self.spn_nn_int, self.sld_enh,
         ):
             w.setEnabled(pe)
+        self._refresh_trackb_status()
         self.edt_prism_custom.setEnabled(pe and self.cmb_prism_mode.currentData() == "custom")
         self.cmb_model.setEnabled(pe and self.chk_nn_sr.isChecked())
         self.cmb_nn_res.setEnabled(pe and self.chk_nn_sr.isChecked())
@@ -1229,11 +1268,70 @@ class ChromaGamingWindow(QMainWindow):
             subprocess.run(["pkill", "-KILL", "-x", p], check=False)
         QMessageBox.information(self, "已停止", "已发送停止信号关闭当前游戏与 Gamescope。")
 
+    def _find_ffx_fg_dir(self, game: dict[str, Any] | None) -> pathlib.Path | None:
+        if not game:
+            return None
+        exe = pathlib.Path(game.get("exe", ""))
+        candidates: list[pathlib.Path] = []
+        if exe.parent.is_dir():
+            candidates.append(exe.parent)
+        root = pathlib.Path(game.get("install_dir", "")) if game.get("install_dir") else (exe.parent.parent if exe.parent.parent.is_dir() else None)
+        if root and root.is_dir():
+            for rel in ("bin/x64", "Engine/Binaries/Win64", "x64", "."):
+                d = root / rel
+                if d.is_dir() and d not in candidates:
+                    candidates.append(d)
+        for d in candidates:
+            if (d / FFX_FG_DLL_NAME).is_file() or (d / f"{FFX_FG_DLL_NAME}.orig").is_file():
+                return d
+        return None
+
+    def _refresh_trackb_status(self) -> None:
+        d = self._find_ffx_fg_dir(self.current_game)
+        if not d:
+            self.lbl_trackb_status.setText("未检测到 FSR 3 FG DLL（自动走 Track A 光流）")
+            return
+        if not PRISM_FFX_SHIM.is_file():
+            self.lbl_trackb_status.setText("未安装 chromaos-prism-ffx（dnf install chromaos-prism-ffx）")
+            return
+        bak = d / f"{FFX_FG_DLL_NAME}.orig"
+        if bak.is_file():
+            self.lbl_trackb_status.setText("✓ 已劫持 FSR 3 FG（游戏内请开启 AMD FSR 3 帧生成）")
+        elif self.chk_trackb.isChecked():
+            self.lbl_trackb_status.setText("启动时自动备份 .orig 并注入 Track B 垫片")
+        else:
+            self.lbl_trackb_status.setText("使用游戏原版 FSR 3 DLL（未劫持）")
+
+    def _apply_trackb_shim(self, game: dict[str, Any], enable: bool) -> None:
+        d = self._find_ffx_fg_dir(game)
+        if not d:
+            return
+        dst = d / FFX_FG_DLL_NAME
+        bak = d / f"{FFX_FG_DLL_NAME}.orig"
+        try:
+            if enable:
+                if not PRISM_FFX_SHIM.is_file():
+                    return
+                if dst.is_file() and not bak.is_file():
+                    shutil.copy2(dst, bak)
+                shutil.copy2(PRISM_FFX_SHIM, dst)
+                os.chmod(dst, 0o755)
+            else:
+                if bak.is_file():
+                    shutil.copy2(bak, dst)
+                    bak.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self._refresh_trackb_status()
+
     def _launch_game(self) -> None:
         if not self.current_game:
             return
         p = self._collect_profile()
         self._save_current_profile(silent=True)
+
+        if p["prism_enabled"]:
+            self._apply_trackb_shim(self.current_game, bool(p.get("trackb_ffx", True)))
 
         if p["gpu_freq"] != "keep":
             self._apply_gpu_freq(p["gpu_freq"])
