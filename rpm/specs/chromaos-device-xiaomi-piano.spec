@@ -5,7 +5,7 @@ Name:           chromaos-device-xiaomi-piano
 Version:        1.0
 Release:        18%{?dist}
 Summary:        Xiaomi Pad 8 Pro (piano / SM8750) systemd services, touch daemon, and UCM2
-License:        LicenseRef-MITNC-1.0
+License:        GPL-3.0-or-later
 URL:            https://github.com/Project-ChromaOS/device-xiaomi-piano
 ExclusiveArch:  aarch64
 

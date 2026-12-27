@@ -4,7 +4,7 @@ Name:           chromaos-release
 Version:        45
 Release:        15%{?dist}
 Summary:        ChromaOS 45 release identity, systemd presets, and sysctl defaults
-License:        LicenseRef-MITNC-1.0
+License:        GPL-3.0-or-later
 URL:            https://code002.xyz
 BuildArch:      noarch
 

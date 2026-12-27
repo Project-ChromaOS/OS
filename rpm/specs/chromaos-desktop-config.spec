@@ -4,7 +4,7 @@ Name:           chromaos-desktop-config
 Version:        45
 Release:        10%{?dist}
 Summary:        Tablet Wayland, Adreno Turnip, zram, and Wi-Fi defaults for ChromaOS
-License:        LicenseRef-MITNC-1.0
+License:        GPL-3.0-or-later
 URL:            https://code002.xyz
 BuildArch:      noarch
 Requires:       systemd
