@@ -12,6 +12,7 @@ ExclusiveArch:  aarch64
 AutoReqProv:    no
 
 Requires:       systemd
+Recommends:     chromaos-gaming >= 1.2.0
 
 %description
 Async Hexagon V79 4T HVX 128B CDSP daemon (prismd), GPL-3.0 PRISM K2-Flash
