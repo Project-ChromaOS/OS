@@ -1,0 +1,12 @@
+[Unit]
+Description=Raise Adreno msm GPU hangcheck timeout for DX12 / vkd3d-proton workloads
+After=local-fs.target sys-kernel-debug.mount
+ConditionPathExists=/sys/kernel/debug/dri/1/hangcheck_period_ms
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo 2000 > /sys/kernel/debug/dri/1/hangcheck_period_ms'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

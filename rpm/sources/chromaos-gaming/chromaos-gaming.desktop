@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Chroma Gaming
+Comment=PRISM K2 / Frame Generation / NPU Game Launcher
+Exec=/usr/bin/chroma-gaming
+Icon=applications-games
+Terminal=false
+Categories=Game;Utility;

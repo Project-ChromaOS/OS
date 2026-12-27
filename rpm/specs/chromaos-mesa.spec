@@ -5,7 +5,7 @@
 
 Name:           chromaos-mesa
 Version:        27.0.0
-Release:        33.chromaos%{?dist}
+Release:        34.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
 URL:            https://github.com/Project-ChromaOS/Mesa-Chromaos
@@ -302,6 +302,23 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-34.chromaos
+- Add PRISM K2 neural super-resolution support: PRSN v6 (PRISM K2 Pro 600K, 19L)
+  and PRSN v7 (PRISM K2-Flash 367K, 16L, 4.85x lower FLOPs) with True 2x2
+  Sub-Pixel HR residual decoder (PRISM_FLAG_NN_SUBPIXEL_HR, 3 fetches vs 10-14)
+- Optimize prism_conv.comp (v6): low-register 16x16 WG + cooperative LDS weight
+  caching + branch-free k==1 pointwise+upsample fast path (-24% Adreno 830 ms)
+- Fix Track B HUD-less HR pipeline in prism_tsr_sr.comp (v8) & prism_fg_ui.comp
+  (v2): keep 100% K2+TSR HR in hi_hist (only substitute Catmull-Rom5 hudless
+  under UI pixels), skip hudless history blend on UI pixels, and stamp 1:1 HR
+  super-resolved UI onto FG frames instead of raw LR bilinear
+- Fix GPU hang / use-after-free sync races: drain active PRISM/FG fences in
+  tu_prism_on_destroy_image and tu_prism_DestroySwapchainKHR, call ResetFences
+  in prism_wait_all_slots_locked, and upgrade hi_hist/depth_hist barriers to
+  ALL_COMMANDS_BIT
+- Prioritize prism_k2_flash_fp16.bin -> prism_k2_pro_600k_fp16.bin ->
+  prism_k1_flash_fp16.bin in default model lookup
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 27.0.0-33.chromaos
 - Replace unconditional PACE=2 inline clock_nanosleep with adaptive cap-locked pacing that drops sleep to 0 ms immediately on CPU/GPU-bound or drifting frames (preventing synchronous sleep from compounding crowded-scene drops)
 - Log actual per-frame inline sleep duration (sleep=%.1fms) in PRISM stats

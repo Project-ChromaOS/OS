@@ -1,0 +1,19 @@
+#!/bin/bash
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+export DISPLAY="${DISPLAY:-:0}"
+if [ -z "${XAUTHORITY:-}" ]; then
+    export XAUTHORITY="$(ls -t "$XDG_RUNTIME_DIR"/xauth_* 2>/dev/null | head -n 1 || true)"
+fi
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+export QT_QPA_PLATFORM=wayland
+for p in /proc/[0-9]*/cmdline; do
+    if tr '\0' ' ' < "$p" 2>/dev/null | grep -q 'chroma_gaming\.py'; then
+        pid="${p#/proc/}"
+        pid="${pid%/cmdline}"
+        if [ "$pid" != "$$" ]; then
+            kill "$pid" 2>/dev/null || true
+        fi
+    fi
+done
+exec python3 /usr/share/chromaos/chroma-gaming/chroma_gaming.py "$@"
