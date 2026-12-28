@@ -29,9 +29,9 @@ boot:
 
 kernel:
   version: 7.4.0-rc6-piano-fydeos
-  image: ../device-example/kernel/Image
-  dtb: ../device-example/kernel/sm8750-example.dtb
-  modules_tar: ../device-example/kernel/modules.tar.zst
+  image: ../device_example/example/kernel/Image
+  dtb: ../device_example/example/kernel/sm8750-example.dtb
+  modules_tar: ../device_example/example/kernel/modules.tar.zst
 
 firmware:
   sets:

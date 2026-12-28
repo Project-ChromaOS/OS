@@ -26,7 +26,7 @@ Part of [**Project ChromaOS**](https://github.com/Project-ChromaOS) · [**Websit
 
 ## Quick Build (Ubuntu 24.04 / WSL2)
 
-Required companion repos alongside `OS/` (or managed via workspace): `device-xiaomi-piano/` and `firmware/`.
+Required companion repos alongside `OS/` (or managed via workspace): `device_xiaomi/` (board subdir `piano/`) and `firmware/`.
 
 ```bash
 # List supported boards and editions

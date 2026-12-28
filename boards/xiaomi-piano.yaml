@@ -54,9 +54,9 @@ boot:
 
 kernel:
   version: 7.4.0-rc6-piano-chromaos
-  image: ../device-xiaomi-piano/kernel/Image
-  dtb: ../device-xiaomi-piano/kernel/sm8750-xiaomi-piano-desktop.dtb
-  modules_tar: ../device-xiaomi-piano/kernel/modules.tar.zst
+  image: ../device_xiaomi/piano/kernel/Image
+  dtb: ../device_xiaomi/piano/kernel/sm8750-xiaomi-piano-desktop.dtb
+  modules_tar: ../device_xiaomi/piano/kernel/modules.tar.zst
 
 firmware:
   sets:
@@ -66,7 +66,7 @@ firmware:
     - board/xiaomi-piano
 
 device_assets:
-  source_dir: ../device-xiaomi-piano
+  source_dir: ../device_xiaomi/piano
   rpm_name: chromaos-device-xiaomi-piano
 
 image:
