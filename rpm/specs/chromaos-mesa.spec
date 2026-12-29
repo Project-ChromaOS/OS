@@ -4,7 +4,7 @@
 %global mesa_commit c2d46a57663d350251897cd992104dee64c81ff7
 
 Name:           chromaos-mesa
-Version:        27.0.3
+Version:        27.0.6
 Release:        1.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
@@ -302,6 +302,48 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Tue Dec 29 2026 ChromaOS Team <dev@code002.xyz> - 27.0.6-1.chromaos
+- Release ChromaVK 27.0.6 (VK_MAKE_VERSION(27, 0, 6)) with full P0+P1 PRISM
+  pipeline parity upgrade (unchanged PRSN v8 + PRFG v1 neural backbones):
+  - True cross-frame dual-depth anti-disocclusion (u_currDepth vs u_prevDepth)
+    and 3x3 closest-foreground-depth MV dilation (reverse-Z DEPTH_INVERTED
+    aware) in prism_tsr_sr (v9), prism_nn_in_temporal (v2), and
+    prism_fg_neural_comp (v2)
+  - Adaptive per-pixel history accumulation & luma-instability weighting stored
+    in hi_hist.a (SDR A2B10G10R10 2-bit-safe & HDR RGBA16F compatible)
+  - Built-in auto-reactive translucency / emissive / particle mask suppressing
+    rain, spark, smoke, and hologram trails with zero extra compute passes
+  - Native Track B independent Alpha UI overlay composite (slot 3,
+    PRISM_FLAG_UI_OVERLAY) with HUD-less fallback and Track A static-HUD lock
+  - Zero-reset Dynamic Resolution Scaling (DRS) preserving HR temporal history
+    across arbitrary sw<=max_src_w, sh<=max_src_h resolution changes
+  - PRFG v1 2.5x-3x GPU speedup via training-matched default grid (256x160 for
+    2x, 224x144 for 3x/4x) and tighter compute-to-compute conv barriers, plus
+    automatic gamescope process self-guard in tu_prism_device_init
+
+* Mon Dec 28 2026 ChromaOS Team <dev@code002.xyz> - 27.0.5-1.chromaos
+- Release ChromaVK 27.0.5 (VK_MAKE_VERSION(27, 0, 5)) with GPU-fence-synchronized
+  glass-smooth PRISM-FG display pacing and low-contrast motion flow fix:
+  - tu_prism: wait for GPU completion fence BEFORE starting display pacing clock
+    in async pacer thread (eliminates 20-30ms Wayland drm_syncobj clumping and
+    1:3 judder), force VK_PRESENT_MODE_FIFO_KHR when CHROMAPRISM_PACE=1 so
+    kwin_wayland never drops paced FG frames via MAILBOX, add glass-to-glass
+    cadence telemetry (glass=avg(min..max))
+  - prism_flow / prism_fg_neural_comp: restrict staticHint lock to textured
+    static HUD blocks (varC > 0.0008, zeroAvg < 0.010) and verify per-pixel
+    invariance before bypassing neural FG composite so low-contrast walls/sand/
+    roads interpolate smoothly instead of snapping at native FPS
+
+* Mon Dec 28 2026 ChromaOS Team <dev@code002.xyz> - 27.0.4-1.chromaos
+- Release ChromaVK 27.0.4 (VK_MAKE_VERSION(27, 0, 4)) with PRISM K2.5 Temporal-SR
+  (PRSN v8) + Route F3 Dual-Mode Neural 2x/3x/4x MFG (PRFG v1):
+  - prism_nn_in_temporal (v1): 12ch lossless 2x2 HR-subpixel temporal history
+    packer (3x f16vec4) for PRSN v8 (368K params, 0.70 MB FP16)
+  - prism_fg_flow_in / prism_fg_synth_in / prism_fg_neural_comp (v1): unified
+    PRFG v1 neural frame generation (9L cached Track-A FlowHead + 11L SynthHead
+    + single fused full-res composite with Track B HR HUD-less UI fast-path),
+    natively supporting 2x / 3x / 4x MFG (+5.03 dB Track B, +3.68 dB Track A)
+
 * Sun Dec 27 2026 ChromaOS Team <dev@code002.xyz> - 27.0.3-1.chromaos
 - Release ChromaVK 27.0.3 (VK_MAKE_VERSION(27, 0, 3)) with 3x/4x Multi-Frame
   Generation (MFG) quality & efficiency overhaul:

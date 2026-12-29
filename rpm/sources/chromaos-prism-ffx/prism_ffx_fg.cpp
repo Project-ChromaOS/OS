@@ -493,12 +493,26 @@ static void tb_emit_prepare(PrismCtx* ctx, ID3D12GraphicsCommandList* cl,
     if (depth_inv) fl |= 0x08u;
     if (mv_in_px)  fl |= 0x10u;
 
+    const FfxApiResource* ui = (ctx->ui_res.resource)
+                             ? &ctx->ui_res
+                             : ((g_last_fgsc_ctx && g_last_fgsc_ctx->ui_res.resource)
+                                ? &g_last_fgsc_ctx->ui_res : NULL);
+
     static int once_tag = 0;
+    static uint32_t last_ren_w = 0u, last_ren_h = 0u;
     if (!once_tag) {
         once_tag = 1;
-        plog("[TB] First tag emit: depth_inv=%d mv_in_px=%d hl_st=0x%x dep_st=0x%x mv_st=0x%x",
+        plog("[TB] First tag emit: depth_inv=%d mv_in_px=%d hl_st=0x%x dep_st=0x%x mv_st=0x%x ui=%p(st=0x%x)",
              (int)depth_inv, (int)mv_in_px,
-             ctx->hudless.state, dep ? dep->state : 0u, mv ? mv->state : 0u);
+             ctx->hudless.state, dep ? dep->state : 0u, mv ? mv->state : 0u,
+             ui ? ui->resource : NULL, ui ? ui->state : 0u);
+    }
+    if (ren.width != last_ren_w || ren.height != last_ren_h) {
+        if (last_ren_w != 0u)
+            plog("[TB] DRS renderSize change: %ux%u -> %ux%u (zero-reset)",
+                 last_ren_w, last_ren_h, ren.width, ren.height);
+        last_ren_w = ren.width;
+        last_ren_h = ren.height;
     }
     if (dep && dep->resource)
         tb_tag_resource(cl, ctx->dev, dep, 2u, fl);
@@ -506,6 +520,8 @@ static void tb_emit_prepare(PrismCtx* ctx, ID3D12GraphicsCommandList* cl,
         tb_tag_resource(cl, ctx->dev, mv, 1u, fl);
     if (ctx->hudless.resource)
         tb_tag_resource(cl, ctx->dev, &ctx->hudless, 0u, fl);
+    if (ui && ui->resource)
+        tb_tag_resource(cl, ctx->dev, ui, 3u, fl);
 }
 
 /* ---- Thin IDXGISwapChain4 passthrough wrapper ---- */

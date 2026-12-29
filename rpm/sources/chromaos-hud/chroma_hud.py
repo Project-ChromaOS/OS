@@ -311,12 +311,13 @@ class TelemetryCollector:
             glob.glob("/tmp/prism*.log")
             + glob.glob("/tmp/cp2077_*.log")
             + glob.glob("/tmp/dxr12*.log")
+            + glob.glob(os.path.expanduser("~/.local/share/savagewind/savagewind.log"))
         )
         candidates = [c for c in candidates if os.path.isfile(c)]
         if not candidates:
             return None
         candidates.sort(key=lambda p: os.path.getmtime(p), reverse=True)
-        for path in candidates[:4]:
+        for path in candidates[:6]:
             try:
                 sz = os.path.getsize(path)
                 with open(path, "rb") as f:

@@ -2,7 +2,7 @@
 %global __os_install_post %{nil}
 
 Name:           chromaos-prism-ffx
-Version:        1.0.0
+Version:        1.1.0
 Release:        1.chromaos%{?dist}
 Summary:        FidelityFX Frame Generation DX12 shim for ChromaVK PRISM Track B
 License:        GPL-3.0-or-later AND MIT
@@ -48,6 +48,11 @@ install -D -m 0644 %{SOURCE4} %{buildroot}%{_datadir}/chromaos/prism-ffx/src/Mak
 %{_datadir}/chromaos/prism-ffx/src/Makefile
 
 %changelog
+* Tue Dec 29 2026 ChromaOS Team <dev@code002.xyz> - 1.1.0-1.chromaos
+- Tag FFX registered independent Alpha UI overlay resource (FFX_CONFIG_FGSC_REG_UI_DX12)
+  onto ChromaVK PRISM Track B sentinel slot 3 for zero-halo native UI compositing
+- Log zero-reset DRS renderSize transitions when PRISM_FFX_LOG=1
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 1.0.0-1.chromaos
 - Initial release: FidelityFX FG DX12 shim for ChromaVK PRISM Track B
 - Passes true engine motion vectors, inverted depth, and HUD-less color via

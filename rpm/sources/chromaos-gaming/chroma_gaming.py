@@ -79,12 +79,14 @@ DEFAULT_PROFILE: dict[str, Any] = {
     "prism_mode": "inplace",
     "prism_custom_res": "1600x1068",
     "prism_fg": 2,
+    "prism_nn_fg": True,
+    "prism_fg_res": "",
     "prism_sharp": 0.0,
     "prism_npu": False,
     "prism_nn_sr": False,
     "prism_sr_model": "",
     "prism_nn_res": "",
-    "prism_nn_interval": 2,
+    "prism_nn_interval": 1,
     "prism_enh": False,
     "prism_enh_strength": 0.85,
     "trackb_ffx": True,
@@ -99,8 +101,8 @@ DEFAULT_PROFILE: dict[str, Any] = {
 }
 
 PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
-    "k2_flash_1280p_3x": (
-        "K2-Flash 1280p·3×",
+    "k25_temporal_1280p_3x": (
+        "K2.5 时序·神经3×",
         {
             "use_gamescope": True,
             "render_res": "960x640",
@@ -108,12 +110,38 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "prism_enabled": True,
             "prism_mode": "1280p",
             "prism_fg": 3,
+            "prism_nn_fg": True,
+            "prism_fg_res": "",
             "prism_sharp": 0.0,
             "prism_npu": False,
             "prism_nn_sr": True,
-            "prism_sr_model": "/usr/share/chromaos/prism/prism_k2_flash_fp16.bin",
+            "prism_sr_model": "/usr/share/chromaos/prism/prism_k2_temporal_sr_fp16.bin",
             "prism_nn_res": "576x384",
-            "prism_nn_interval": 2,
+            "prism_nn_interval": 1,
+            "prism_enh": False,
+            "trackb_ffx": True,
+            "dxr12": False,
+            "auto_hud": True,
+            "gpu_freq": "1100000000",
+        },
+    ),
+    "k25_temporal_1280p_2x": (
+        "K2.5 时序·神经2×",
+        {
+            "use_gamescope": True,
+            "render_res": "960x640",
+            "scale_filter": "linear",
+            "prism_enabled": True,
+            "prism_mode": "1280p",
+            "prism_fg": 2,
+            "prism_nn_fg": True,
+            "prism_fg_res": "",
+            "prism_sharp": 0.0,
+            "prism_npu": False,
+            "prism_nn_sr": True,
+            "prism_sr_model": "/usr/share/chromaos/prism/prism_k2_temporal_sr_fp16.bin",
+            "prism_nn_res": "576x384",
+            "prism_nn_interval": 1,
             "prism_enh": False,
             "trackb_ffx": True,
             "dxr12": False,
@@ -130,6 +158,8 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "prism_enabled": True,
             "prism_mode": "1280p",
             "prism_fg": 2,
+            "prism_nn_fg": True,
+            "prism_fg_res": "",
             "prism_sharp": 0.0,
             "prism_npu": False,
             "prism_nn_sr": True,
@@ -152,6 +182,8 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "prism_enabled": True,
             "prism_mode": "1280p",
             "prism_fg": 2,
+            "prism_nn_fg": True,
+            "prism_fg_res": "",
             "prism_sharp": 0.0,
             "prism_npu": False,
             "prism_nn_sr": True,
@@ -164,27 +196,6 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "gpu_freq": "1100000000",
         },
     ),
-    "sr_balanced": (
-        "K2-Flash 均衡 1068p·2×",
-        {
-            "use_gamescope": True,
-            "render_res": "960x640",
-            "scale_filter": "linear",
-            "prism_enabled": True,
-            "prism_mode": "1068p",
-            "prism_fg": 2,
-            "prism_sharp": 0.0,
-            "prism_npu": False,
-            "prism_nn_sr": True,
-            "prism_sr_model": "/usr/share/chromaos/prism/prism_k2_flash_fp16.bin",
-            "prism_nn_res": "640x432",
-            "prism_nn_interval": 2,
-            "prism_enh": False,
-            "dxr12": False,
-            "auto_hud": True,
-            "gpu_freq": "900000000",
-        },
-    ),
     "eco_fg2": (
         "低温流畅 720p·2×",
         {
@@ -194,6 +205,8 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "prism_enabled": True,
             "prism_mode": "inplace",
             "prism_fg": 2,
+            "prism_nn_fg": True,
+            "prism_fg_res": "288x192",
             "prism_sharp": 0.0,
             "prism_npu": False,
             "prism_nn_sr": False,
@@ -213,6 +226,8 @@ PRESETS: dict[str, tuple[str, dict[str, Any]]] = {
             "prism_enabled": True,
             "prism_mode": "inplace",
             "prism_fg": 2,
+            "prism_nn_fg": True,
+            "prism_fg_res": "",
             "prism_sharp": 0.0,
             "prism_npu": False,
             "prism_nn_sr": False,
@@ -499,10 +514,11 @@ def discover_steam_games() -> list[dict[str, str]]:
 
 
 def discover_prism_models() -> list[tuple[str, str]]:
-    models: list[tuple[str, str]] = [("", "驱动默认 (自动优先 Prism K2 Flash-400K)")]
+    models: list[tuple[str, str]] = [("", "驱动默认 (自动优先 PRISM K2.5 Temporal-SR)")]
     priority = [
-        ("prism_k2_flash_fp16.bin", "Prism K2 Flash-400K (PRSN v7 · 高帧推荐)"),
-        ("prism_k2_pro_600k_fp16.bin", "Prism K2 Pro-600k (PRSN v6 · 旗舰画质)"),
+        ("prism_k2_temporal_sr_fp16.bin", "PRISM K2.5 Temporal-SR (PRSN v8 · 12ch 时序推荐)"),
+        ("prism_k2_flash_fp16.bin", "Prism K2 Flash-400K (PRSN v7 · 单帧高帧)"),
+        ("prism_k2_pro_600k_fp16.bin", "Prism K2 Pro-600k (PRSN v6 · 593K 单帧)"),
         ("prism_k1_flash_fp16.bin", "PRISM K1 Flash (401K · PRSN v5 · 旧版)"),
     ]
     seen: set[str] = set()
@@ -513,7 +529,7 @@ def discover_prism_models() -> list[tuple[str, str]]:
                 models.append((str(p), label))
                 seen.add(fname)
         for p in sorted(PRISM_MODEL_DIR.glob("*.bin")):
-            if p.name in seen:
+            if p.name in seen or p.name.startswith("prism_fg_"):
                 continue
             models.append((str(p), p.name))
     return models
@@ -839,11 +855,24 @@ class ChromaGamingWindow(QMainWindow):
         self.lbl_trackb_status.setObjectName("muted")
         f_prism.addWidget(self.chk_trackb, 3, 0, 1, 2)
         f_prism.addWidget(self.lbl_trackb_status, 3, 2, 1, 2)
+        self.chk_nn_fg = QCheckBox("启用 PRISM-FG K2 神经帧生成 (PRFG v1 · 2×/3×/4× 去鬼影补全)")
+        self.cmb_fg_res = QComboBox()
+        for val, lbl in (
+            ("", "自动 (256×160 / 3×自动224×144 · 疾速均衡)"),
+            ("224x144", "224×144 (极限高帧)"),
+            ("288x192", "288×192 (平衡高画质)"),
+            ("384x256", "384×256 (旗舰超清)"),
+            ("480x320", "480×320 (极致超清)"),
+        ):
+            self.cmb_fg_res.addItem(lbl, val)
+        f_prism.addWidget(self.chk_nn_fg, 4, 0, 1, 2)
+        f_prism.addWidget(QLabel("神经 FG 网格"), 4, 2)
+        f_prism.addWidget(self.cmb_fg_res, 4, 3)
         cards_lay.addWidget(c_prism)
 
-        # Card 3: PRISM K2 Neural SR & NPU Enhance
-        c_npu, f_npu = self._make_card("PRISM K2 神经网络超分 · Hexagon NPU 画质增强")
-        self.chk_nn_sr = QCheckBox("启用 PRISM K2 神经网络超分 (PRISM_NN_SR=1 · 2×2 子像素 HR)")
+        # Card 3: PRISM K2.5 Neural SR & NPU Enhance
+        c_npu, f_npu = self._make_card("PRISM K2.5 时序神经网络超分 · Hexagon NPU 画质增强")
+        self.chk_nn_sr = QCheckBox("启用 PRISM K2.5 神经网络超分 (PRISM_NN_SR=1 · 12ch 2×2 时序 HR)")
         self.chk_npu = QCheckBox("启用 NPU HVX 后端 (PRISM_NPU=1，启动时自动拉起 prismd)")
         self.chk_enh = QCheckBox("画质增强 (PRISM_ENH=1 · 依赖 prismd)")
         f_npu.addWidget(self.chk_nn_sr, 0, 0, 1, 4)
@@ -971,13 +1000,13 @@ class ChromaGamingWindow(QMainWindow):
 
         # Wire live preview updates
         for w in (
-            self.chk_gs, self.chk_prism, self.chk_trackb, self.chk_npu, self.chk_nn_sr,
+            self.chk_gs, self.chk_prism, self.chk_trackb, self.chk_nn_fg, self.chk_npu, self.chk_nn_sr,
             self.chk_enh, self.chk_dxr, self.chk_hud,
         ):
             w.toggled.connect(self._on_control_changed)
         for w in (
             self.cmb_res, self.cmb_scale_mode, self.cmb_scale_filter,
-            self.cmb_prism_mode, self.cmb_fg, self.cmb_model, self.cmb_nn_res,
+            self.cmb_prism_mode, self.cmb_fg, self.cmb_fg_res, self.cmb_model, self.cmb_nn_res,
             self.cmb_gpu, self.cmb_hud_corner, self.cmb_fex,
         ):
             w.currentIndexChanged.connect(self._on_control_changed)
@@ -1051,6 +1080,8 @@ class ChromaGamingWindow(QMainWindow):
         self._set_combo_data(self.cmb_prism_mode, p.get("prism_mode", "inplace"))
         self.edt_prism_custom.setText(str(p.get("prism_custom_res", "1600x1068")))
         self._set_combo_data(self.cmb_fg, int(p.get("prism_fg", 2)))
+        self.chk_nn_fg.setChecked(bool(p.get("prism_nn_fg", True)))
+        self._set_combo_data(self.cmb_fg_res, p.get("prism_fg_res", ""))
         self.sld_sharp.setValue(int(round(float(p.get("prism_sharp", 0.0)) * 100)))
 
         self.chk_npu.setChecked(bool(p.get("prism_npu", False)))
@@ -1058,7 +1089,7 @@ class ChromaGamingWindow(QMainWindow):
         self.chk_trackb.setChecked(bool(p.get("trackb_ffx", True)))
         self._set_combo_data(self.cmb_model, p.get("prism_sr_model", ""))
         self._set_combo_data(self.cmb_nn_res, p.get("prism_nn_res", ""))
-        self.spn_nn_int.setValue(int(p.get("prism_nn_interval", 2)))
+        self.spn_nn_int.setValue(int(p.get("prism_nn_interval", 1)))
         self.chk_enh.setChecked(bool(p.get("prism_enh", False)))
         self.sld_enh.setValue(int(round(float(p.get("prism_enh_strength", 0.85)) * 100)))
 
@@ -1082,6 +1113,8 @@ class ChromaGamingWindow(QMainWindow):
             "prism_mode": self.cmb_prism_mode.currentData() or "inplace",
             "prism_custom_res": self.edt_prism_custom.text().strip() or "1600x1068",
             "prism_fg": int(self.cmb_fg.currentData() or 1),
+            "prism_nn_fg": self.chk_nn_fg.isChecked(),
+            "prism_fg_res": self.cmb_fg_res.currentData() or "",
             "prism_sharp": round(self.sld_sharp.value() / 100.0, 2),
             "prism_npu": self.chk_npu.isChecked(),
             "prism_nn_sr": self.chk_nn_sr.isChecked(),
@@ -1109,6 +1142,10 @@ class ChromaGamingWindow(QMainWindow):
                 mode = p["prism_custom_res"]
             env["CHROMAPRISM"] = mode
             env["CHROMAPRISM_FG"] = str(p["prism_fg"])
+            if int(p["prism_fg"]) > 1:
+                env["PRISM_NN_FG"] = "1" if p.get("prism_nn_fg", True) else "0"
+                if p.get("prism_nn_fg", True) and p.get("prism_fg_res"):
+                    env["PRISM_FG_RES"] = p["prism_fg_res"]
             env["CHROMAPRISM_SHARP"] = f"{p['prism_sharp']:.2f}"
             if p["prism_npu"]:
                 env["PRISM_NPU"] = "1"
@@ -1166,12 +1203,16 @@ class ChromaGamingWindow(QMainWindow):
         self.lbl_enh.setText(f"{self.sld_enh.value() / 100.0:.2f}")
 
         pe = self.chk_prism.isChecked()
+        fg_on = pe and int(self.cmb_fg.currentData() or 1) > 1
         for w in (
             self.cmb_prism_mode, self.cmb_fg, self.sld_sharp,
-            self.chk_trackb, self.chk_npu, self.chk_nn_sr, self.chk_enh,
+            self.chk_trackb, self.chk_nn_fg, self.cmb_fg_res,
+            self.chk_npu, self.chk_nn_sr, self.chk_enh,
             self.cmb_model, self.cmb_nn_res, self.spn_nn_int, self.sld_enh,
         ):
             w.setEnabled(pe)
+        self.chk_nn_fg.setEnabled(fg_on)
+        self.cmb_fg_res.setEnabled(fg_on and self.chk_nn_fg.isChecked())
         self._refresh_trackb_status()
         self.edt_prism_custom.setEnabled(pe and self.cmb_prism_mode.currentData() == "custom")
         self.cmb_model.setEnabled(pe and self.chk_nn_sr.isChecked())
@@ -1349,21 +1390,22 @@ class ChromaGamingWindow(QMainWindow):
                 stderr=subprocess.DEVNULL,
             )
 
-        game_env = os.environ.copy()
+        base_env = os.environ.copy()
         for k in (
             "VK_ICD_FILENAMES", "VK_DRIVER_FILES", "PRESSURE_VESSEL_FILESYSTEMS_RO",
             "VKD3D_CONFIG", "CHROMAPRISM", "CHROMAPRISM_FG", "CHROMAPRISM_SHARP",
             "PRISM_NPU", "PRISM_NN_SR", "PRISM_NN_INTERVAL", "PRISM_SR_MODEL", "PRISM_NN_RES",
+            "PRISM_NN_FG", "PRISM_FG_RES", "PRISM_FG_MODEL",
             "PRISM_ENH", "PRISM_ENH_STRENGTH",
             "FEX_PROFILESTATS", "FEX_DYNAMICL1CACHE", "FEX_MAXINST",
             "FEX_SMCCHECKS", "FEX_VOLATILEMETADATA", "FEX_EXTENDEDVOLATILEMETADATA",
         ):
-            game_env.pop(k, None)
+            base_env.pop(k, None)
 
         extra_env = self._build_env_dict(p)
-        game_env.update(extra_env)
-        game_env.setdefault("PROTON_LOG", "0")
-        game_env.setdefault("WINEDEBUG", "-all")
+        child_only_env = dict(extra_env)
+        child_only_env.setdefault("PROTON_LOG", "0")
+        child_only_env.setdefault("WINEDEBUG", "-all")
 
         appid = self.current_game["appid"]
         exe = self.current_game["exe"]
@@ -1381,10 +1423,10 @@ class ChromaGamingWindow(QMainWindow):
                 return
             compat = STEAMAPPS_DIR / "compatdata" / appid
             compat.mkdir(parents=True, exist_ok=True)
-            game_env["STEAM_COMPAT_DATA_PATH"] = str(compat)
-            game_env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(STEAM_DIR)
-            game_env["SteamAppId"] = appid
-            game_env["SteamGameId"] = appid
+            child_only_env["STEAM_COMPAT_DATA_PATH"] = str(compat)
+            child_only_env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(STEAM_DIR)
+            child_only_env["SteamAppId"] = appid
+            child_only_env["SteamGameId"] = appid
             inner_cmd = [
                 str(runtime), "--verb=waitforexitandrun", "--",
                 str(proton), "waitforexitandrun", exe, *extra_args,
@@ -1396,6 +1438,9 @@ class ChromaGamingWindow(QMainWindow):
         if p["use_gamescope"] and shutil.which("gamescope"):
             m = re.match(r"^(\d+)x(\d+)$", p["render_res"])
             sw, sh = (m.group(1), m.group(2)) if m else ("1080", "720")
+            # Pass PRISM / VKD3D / FEX env ONLY to the child game (via `env ...`),
+            # never to gamescope itself, preventing double-PRISM on the 3200x2136 compositor!
+            env_wrap = ["env", *(f"{k}={v}" for k, v in child_only_env.items())]
             cmd = [
                 "gamescope",
                 "-W", str(self.panel_w),
@@ -1406,10 +1451,14 @@ class ChromaGamingWindow(QMainWindow):
                 "-S", p["scale_mode"],
                 "-F", p["scale_filter"],
                 "--",
+                *env_wrap,
                 *inner_cmd,
             ]
+            spawn_env = base_env
         else:
             cmd = inner_cmd
+            spawn_env = dict(base_env)
+            spawn_env.update(child_only_env)
 
         # Name log /tmp/prism_game_<appid>.log so chromaos-hud 1.0.0-1 auto-detects live FPS!
         log_path = f"/tmp/prism_game_{appid}.log"
@@ -1417,7 +1466,7 @@ class ChromaGamingWindow(QMainWindow):
         subprocess.Popen(
             cmd,
             cwd=self.current_game.get("cwd") or str(HOME),
-            env=game_env,
+            env=spawn_env,
             stdin=subprocess.DEVNULL,
             stdout=log_f,
             stderr=subprocess.STDOUT,

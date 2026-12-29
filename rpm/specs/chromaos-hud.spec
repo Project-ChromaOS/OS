@@ -1,6 +1,6 @@
 Name:           chromaos-hud
-Version:        1.1.0
-Release:        2.chromaos%{?dist}
+Version:        1.1.1
+Release:        1.chromaos%{?dist}
 Summary:        Afterburner-style real-time Wayland FPS, frametime, 1%% low, and DDR overlay
 License:        GPL-3.0-or-later
 URL:            https://github.com/Project-ChromaOS/OS
@@ -59,6 +59,11 @@ install -D -m 0440 %{SOURCE6} %{buildroot}%{_sysconfdir}/sudoers.d/chromaos-hud
 %config(noreplace) %{_sysconfdir}/sudoers.d/chromaos-hud
 
 %changelog
+* Mon Dec 28 2026 ChromaOS Team <dev@code002.xyz> - 1.1.1-1.chromaos
+- Also scan ~/.local/share/savagewind/savagewind.log for live ChromaVK PRISM
+  telemetry so native games that redirect stderr still display real+FG FPS and
+  PRISM upscale resolution instead of falling back to NATIVE
+
 * Sat Dec 26 2026 ChromaOS Team <dev@code002.xyz> - 1.1.0-2.chromaos
 - Fix PRISM log regex to handle skip= field emitted by Mesa -30+ so HUD displays FG output FPS and mode badge accurately
 

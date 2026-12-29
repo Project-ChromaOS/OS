@@ -165,7 +165,7 @@ def stage_piano_perfd_tarball(out_tar: pathlib.Path) -> None:
     run(["tar", "-C", str(perf_dir), "-czf", str(out_tar), "."])
 
 
-MESA_COMMIT = "2cb8e8d37358242a068e7449ced9058890141538"
+MESA_COMMIT = "c2d46a57663d350251897cd992104dee64c81ff7"
 MESA_TARBALL_NAME = f"mesa-{MESA_COMMIT}.tar.bz2"
 MESA_UPSTREAM_URLS = [
     f"https://gitlab.freedesktop.org/mesa/mesa/-/archive/{MESA_COMMIT}/{MESA_TARBALL_NAME}",
