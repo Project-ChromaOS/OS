@@ -4,7 +4,7 @@
 %global mesa_commit c2d46a57663d350251897cd992104dee64c81ff7
 
 Name:           chromaos-mesa
-Version:        27.0.6
+Version:        27.0.7
 Release:        1.chromaos%{?dist}
 Summary:        ChromaOS Mesa 27.0 graphics stack with ChromaVK Adreno Vulkan driver
 License:        GPL-3.0-or-later AND MIT AND BSD-3-Clause AND SGI-B-2.0
@@ -302,6 +302,21 @@ rm -f %{buildroot}%{_libdir}/libRusticlOpenCL.so
 %{_libdir}/libRusticlOpenCL.so.1*
 
 %changelog
+* Tue Dec 29 2026 ChromaOS Team <dev@code002.xyz> - 27.0.7-1.chromaos
+- Release ChromaVK 27.0.7 (VK_MAKE_VERSION(27, 0, 7)) cutting 1080p neural SR
+  inference time nearly 2x (11.14 ms -> 5.75 ms full / 3.26 ms @ INTERVAL=2)
+  with zero neural backbone changes:
+  - prism_conv (v7): sliding 4-element row register window for k==3, s==1
+    (cuts smem LDS reads from 36 -> 16 per input layer, 2.25x less LDS traffic)
+    and batched 8-layer cooperative LDS weight caching for k==1 pointwise+
+    upsample+concat layers (64x fewer global SSBO weight reads)
+  - tu_prism: aspect-preserving mobile neural SR grid cap (~184K px: 576x320
+    for 16:9 480p/540p/720p, 528x352 for 3:2 640p/720p; overridable via
+    PRISM_NN_RES) pairing with PRSN v8's 2x2 Sub-Pixel HR decoder (>1152x640 HR)
+  - Verified on Adreno 830 @ 1100 MHz (540p->1080p, 400f sustained, NO_GPU_FAULTS):
+    1x SR 5.75 ms (P99 5.85 ms, 4.93 W), 2x MFG 7.48 ms (FG 1.73 ms, 6.41 W),
+    3x MFG 8.89 ms (FG 1.57 ms/sub, 6.19 W), 4x MFG 10.45 ms (FG 1.56 ms/sub, 7.54 W)
+
 * Tue Dec 29 2026 ChromaOS Team <dev@code002.xyz> - 27.0.6-1.chromaos
 - Release ChromaVK 27.0.6 (VK_MAKE_VERSION(27, 0, 6)) with full P0+P1 PRISM
   pipeline parity upgrade (unchanged PRSN v8 + PRFG v1 neural backbones):
