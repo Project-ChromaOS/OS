@@ -14,7 +14,7 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-mkdir -p "$WORK/root"/{dev,proc,sys,mnt/host,newroot}
+mkdir -p "$WORK/root"/{dev,proc,sys,run,mnt/host,newroot}
 "$CC" -static -Os -Wall -Wextra -Werror "$SCRIPT_DIR/init.c" -o "$WORK/root/init"
 if command -v "$STRIP" >/dev/null 2>&1; then
   "$STRIP" "$WORK/root/init"

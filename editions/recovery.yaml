@@ -1,0 +1,45 @@
+name: recovery
+description: Minimal RAM-resident Chroma Recovery mini-OS (kernel updater, Visor BLS manager, online dnf5 OS installer)
+default_target: multi-user.target
+packages:
+  - fedora-release
+  - dnf5
+  - rpm
+  - cpio
+  - systemd
+  - systemd-udev
+  - NetworkManager
+  - NetworkManager-wifi
+  - wpa_supplicant
+  - cage
+  - python3-pyqt6
+  - qt6-qtwayland
+  - qt6-qtdeclarative
+  - libdrm
+  - mesa-libgbm
+  - mesa-libEGL
+  - mesa-libGL
+  - mesa-dri-drivers
+  - parted
+  - e2fsprogs
+  - btrfs-progs
+  - dosfstools
+  - util-linux
+  - openssh-server
+  - curl
+  - zstd
+  - tar
+  - kmod
+  - ca-certificates
+  - iputils
+  - glibc-langpack-en
+  - glibc-langpack-zh
+  - google-noto-sans-cjk-vf-fonts
+  - chromaos-recovery
+optional_packages: []
+systemd_enable:
+  - NetworkManager
+  - chromaos-recovery
+systemd_disable:
+  - sshd
+  - NetworkManager-wait-online

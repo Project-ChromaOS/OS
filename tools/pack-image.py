@@ -56,6 +56,34 @@ def render_bls_entry(board: dict, desktop: str, mode: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_recovery_bls_entry(board: dict) -> str:
+    """Render Visor BLS entry for the independent RAM-resident Chroma Recovery mini-OS."""
+    name = board["name"]
+    dtb_name = pathlib.Path(board["kernel"]["dtb"]).name
+    base_opts = [
+        o for o in (board["boot"].get("cmdline") or ["acpi=off", "rw", "rootwait", "selinux=0"])
+        if not o.startswith("chroma.") and o not in ("quiet", "splash")
+    ]
+    base_opts.extend([
+        "chroma.partlabel=esp,ESP,EFI,linux",
+        "chroma.img=/chroma-recovery/recovery.sqsh",
+        "chroma.rootfstype=squashfs",
+        "chroma.copy2ram=1",
+    ])
+    kver = board.get("kernel", {}).get("version")
+    lines = [f"title {name} (Chroma Recovery)"]
+    if kver:
+        lines.append(f"version {kver}")
+    lines.extend([
+        "architecture aa64",
+        "linux /chroma-recovery/Image",
+        "initrd /chroma-recovery/initrd.img",
+        f"devicetree /chroma-recovery/{dtb_name}",
+        f"options {' '.join(base_opts)}",
+    ])
+    return "\n".join(lines) + "\n"
+
+
 def populate_esp_tree(esp_dir: pathlib.Path, board: dict, desktop: str, mode: str, initrd: pathlib.Path) -> None:
     subdir = board["boot"].get("esp_subdir", "chromaos")
     codename = board["codename"]

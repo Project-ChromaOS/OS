@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Command-line interface for Chroma Recovery (usable over SSH or scripts)."""
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import sys
+
+CORE_DIR = pathlib.Path(__file__).resolve().parent
+DATA_DIR = pathlib.Path("/usr/share/chromaos-recovery")
+for cand in (str(CORE_DIR), str(DATA_DIR)):
+    if cand not in sys.path:
+        sys.path.insert(0, cand)
+
+import recovery_core as core  # noqa: E402
+
+
+def _esp(arg: str | None) -> pathlib.Path:
+    if arg:
+        return pathlib.Path(arg)
+    found = core.discover_esp()
+    if found is None:
+        raise FileNotFoundError("Could not locate ESP (pass --esp /path/to/esp)")
+    return found
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Chroma Recovery control CLI")
+    ap.add_argument("--esp", default=None, help="Mounted ESP path")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("entries", help="List Visor BLS boot entries")
+
+    p_bk = sub.add_parser("backup-entry", help="Back up a boot entry and its ESP kernel files")
+    p_bk.add_argument("entry", help="Entry filename (e.g. chromaos-piano.conf)")
+
+    p_rs = sub.add_parser("restore-entry", help="Restore a backup boot entry to primary")
+    p_rs.add_argument("backup", help="Backup entry filename")
+    p_rs.add_argument("target", help="Target primary entry filename")
+
+    p_def = sub.add_parser("set-default", help="Set default Visor boot entry")
+    p_def.add_argument("entry")
+
+    p_del = sub.add_parser("delete-entry", help="Delete a non-protected boot entry")
+    p_del.add_argument("entry")
+
+    p_ku = sub.add_parser("update-kernel", help="Update kernel with automatic old-entry backup")
+    p_ku.add_argument("--codename", default="piano")
+    p_ku.add_argument("--source-mode", choices=("local_dir", "rpm", "online"), default="online")
+    p_ku.add_argument("--source", default=None)
+    p_ku.add_argument("--os-rootfs", default=None)
+    p_ku.add_argument("--mode", choices=("replace_with_backup", "create_new_entry"), default="replace_with_backup")
+
+    p_logs = sub.add_parser("export-logs", help="Export diagnostic log archive")
+    p_logs.add_argument("--out", default="/tmp")
+
+    p_ssh = sub.add_parser("ssh", help="Enable or disable wireless SSH")
+    p_ssh.add_argument("state", choices=("on", "off"))
+
+    sub.add_parser("wifi-scan", help="Scan Wi-Fi networks")
+    sub.add_parser("mirrors", help="Benchmark Fedora/ChromaOS mirrors")
+
+    args = ap.parse_args()
+    if args.cmd == "entries":
+        print(json.dumps([e.to_dict() for e in core.list_boot_entries(_esp(args.esp))], indent=2, ensure_ascii=False))
+    elif args.cmd == "backup-entry":
+        b = core.backup_boot_entry(_esp(args.esp), args.entry)
+        print(json.dumps(b.to_dict(), indent=2, ensure_ascii=False))
+    elif args.cmd == "restore-entry":
+        r = core.restore_backup_entry(_esp(args.esp), args.backup, args.target)
+        print(json.dumps(r.to_dict(), indent=2, ensure_ascii=False))
+    elif args.cmd == "set-default":
+        core.set_default_entry(_esp(args.esp), args.entry)
+        print(f"Default set to {args.entry}")
+    elif args.cmd == "delete-entry":
+        core.delete_boot_entry(_esp(args.esp), args.entry)
+        print(f"Deleted {args.entry}")
+    elif args.cmd == "update-kernel":
+        res = core.update_kernel(
+            _esp(args.esp),
+            args.codename,
+            source_mode=args.source_mode,
+            source_path=pathlib.Path(args.source) if args.source else None,
+            os_rootfs=pathlib.Path(args.os_rootfs) if args.os_rootfs else None,
+            new_entry_mode=args.mode,
+            progress_cb=lambda pct, msg: print(f"[{pct:3d}%] {msg}", flush=True),
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "export-logs":
+        out = core.export_diagnostic_logs(pathlib.Path(args.out))
+        print(str(out))
+    elif args.cmd == "ssh":
+        print(json.dumps(core.toggle_ssh(args.state == "on"), indent=2))
+    elif args.cmd == "wifi-scan":
+        print(json.dumps(core.scan_wifi(), indent=2, ensure_ascii=False))
+    elif args.cmd == "mirrors":
+        print(json.dumps(core.benchmark_mirrors(), indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

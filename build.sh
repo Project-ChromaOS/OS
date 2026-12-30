@@ -37,7 +37,7 @@ for arg in "$@"; do
     TASK=*) TASK="${arg#TASK=}" ;;
     -h|--help)
       cat <<'EOF'
-Usage: ./build.sh [BOARD=xiaomi-piano] [DESKTOP=oobe|kde|gnome|denial-mobile] [PROFILE=gaming] [MODE=loopback|raw] [SIZE_GB=24] [TASK=all|validate|rpm|rootfs|image|verify] [--clean] [--gzip] [--dry-run]
+Usage: ./build.sh [BOARD=xiaomi-piano] [DESKTOP=oobe|kde|gnome|denial-mobile|recovery] [PROFILE=gaming] [MODE=loopback|raw] [SIZE_GB=24] [TASK=all|validate|rpm|rootfs|image|recovery|verify] [--clean] [--gzip] [--dry-run]
        ./build.sh --list-boards | --list-editions
 EOF
       exit 0
@@ -75,6 +75,12 @@ case "$TASK" in
     ;;
   image)
     run_step python3 "$ROOT_DIR/tools/pack-image.py" --board "$BOARD" --desktop "$DESKTOP" --rootfs "$WORK_DIR/rootfs-$BOARD-$DESKTOP" --out "$DIST_DIR/$BOARD-$DESKTOP" --mode "$MODE" "${SIZE_ARGS[@]}" ${GZIP_FLAG:+$GZIP_FLAG}
+    ;;
+  recovery)
+    run_step python3 "$ROOT_DIR/tools/validate-board.py" --board "$BOARD" --desktop recovery --strict-files
+    run_step python3 "$ROOT_DIR/rpm/build-rpms.py" --board "$BOARD" --work "$WORK_DIR" "${CLEAN_ARGS[@]}"
+    run_step python3 "$ROOT_DIR/tools/bootstrap-fedora.py" --board "$BOARD" --desktop recovery --work "$WORK_DIR" "${CLEAN_ARGS[@]}"
+    run_step python3 "$ROOT_DIR/tools/pack-recovery.py" --board "$BOARD" --rootfs "$WORK_DIR/rootfs-$BOARD-recovery" --out "$DIST_DIR/$BOARD-recovery"
     ;;
   verify)
     run_step python3 "$ROOT_DIR/tools/verify-image.py" --board "$BOARD" --desktop "$DESKTOP" --rootfs "$WORK_DIR/rootfs-$BOARD-$DESKTOP" --release "$DIST_DIR/$BOARD-$DESKTOP"

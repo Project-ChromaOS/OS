@@ -81,25 +81,39 @@ def bootstrap_rootfs(
     _enable_all_install_langs(rootfs)
     local_repo_file = write_local_repo_file(rootfs, "/chromaos-repo")
 
-    chromaos_pkgs = [
-        "chromaos-release",
-        "chromaos-desktop-config",
-        "chromaos-vaapi-iris",
-        "chromaos-libssc",
-        "chromaos-hexagonrpc",
-        "chromaos-iio-sensor-proxy",
-        "mesa-filesystem",
-        "mesa-libgbm",
-        "mesa-libEGL",
-        "mesa-libGL",
-        "mesa-dri-drivers",
-        "mesa-vulkan-drivers",
-        "kernel-chromaos",
-        f"chromaos-firmware-{board_name}",
-        board["device_assets"]["rpm_name"],
-    ]
-    if desktop == "oobe":
-        chromaos_pkgs.append("chromaos-firstboot")
+    if desktop == "recovery":
+        chromaos_pkgs = [
+            "chromaos-release",
+            "chromaos-recovery",
+            "mesa-filesystem",
+            "mesa-libgbm",
+            "mesa-libEGL",
+            "mesa-libGL",
+            "mesa-dri-drivers",
+            "kernel-chromaos",
+            f"chromaos-firmware-{board_name}",
+            board["device_assets"]["rpm_name"],
+        ]
+    else:
+        chromaos_pkgs = [
+            "chromaos-release",
+            "chromaos-desktop-config",
+            "chromaos-vaapi-iris",
+            "chromaos-libssc",
+            "chromaos-hexagonrpc",
+            "chromaos-iio-sensor-proxy",
+            "mesa-filesystem",
+            "mesa-libgbm",
+            "mesa-libEGL",
+            "mesa-libGL",
+            "mesa-dri-drivers",
+            "mesa-vulkan-drivers",
+            "kernel-chromaos",
+            f"chromaos-firmware-{board_name}",
+            board["device_assets"]["rpm_name"],
+        ]
+        if desktop == "oobe":
+            chromaos_pkgs.append("chromaos-firstboot")
 
     use_host_dnf = (host_builder_arch() == "x86_64")
     if use_host_dnf:

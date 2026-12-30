@@ -7,8 +7,9 @@
  *   2. Direct raw partition boot (chroma.rootdev=PARTLABEL=... or /dev/...)
  *
  * Kernel cmdline options:
- *   chroma.partlabel=<name>   Exact GPT PARTNAME to mount (default: auto-probe
- *                             win_data,Data,userdata,chroma,linux)
+ *   chroma.partlabel=<name>   Exact GPT PARTNAME (or comma-separated list,
+ *                             case-insensitive) to mount
+ *                             (default: auto-probe win_data,Data,userdata,chroma,linux)
  *   chroma.partuuid=<uuid>    Exact GPT PARTUUID to mount
  *   chroma.fstype=<type>      Host filesystem type or "auto" (default: auto)
  *   chroma.img=<path>         Image path inside host FS (default: auto-probe
@@ -16,7 +17,9 @@
  *                             /media/0/chromaos/chromaos-fedora.img,/media/0/chromaos/chromaos.img)
  *   chroma.rootpart=<num>     Partition index inside loopback image; 0 = whole image ext4 (default: 0)
  *   chroma.rootdev=<spec>     Direct root block device (/dev/..., PARTLABEL=..., PARTUUID=...)
- *   chroma.rootfstype=<type>  Root filesystem type (default: ext4)
+ *   chroma.rootfstype=<type>  Root filesystem type (default: ext4; squashfs auto-enables ro + overlay=tmpfs)
+ *   chroma.copy2ram=1         Copy image file into RAM tmpfs and unmount host partition immediately
+ *   chroma.overlay=tmpfs      Mount read-only rootfs with writable tmpfs overlayfs
  *   chroma.wait=<sec>         Block device wait timeout in seconds (default: 15)
  *   ro / rw                   Mount rootfs read-only or read-write (default: rw)
  */
@@ -36,6 +39,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#ifndef LO_FLAGS_READ_ONLY
+#define LO_FLAGS_READ_ONLY 1
+#endif
 #ifndef LO_FLAGS_PARTSCAN
 #define LO_FLAGS_PARTSCAN 8
 #endif
@@ -112,6 +118,8 @@ struct cmdline_cfg {
     int rootpart;
     int wait_sec;
     int readonly;
+    int copy2ram;
+    int overlay_tmpfs;
 };
 
 static void parse_cmdline(struct cmdline_cfg *cfg) {
@@ -157,6 +165,10 @@ static void parse_cmdline(struct cmdline_cfg *cfg) {
             int w = atoi(tok + 12);
             if (w > 0 && w <= 120)
                 cfg->wait_sec = w;
+        } else if (!strncmp(tok, "chroma.copy2ram=", 16)) {
+            cfg->copy2ram = atoi(tok + 16) != 0 ? 1 : 0;
+        } else if (!strcmp(tok, "chroma.overlay=tmpfs")) {
+            cfg->overlay_tmpfs = 1;
         } else if (strcmp(tok, "ro") == 0) {
             cfg->readonly = 1;
         } else if (strcmp(tok, "rw") == 0) {
@@ -164,6 +176,11 @@ static void parse_cmdline(struct cmdline_cfg *cfg) {
         } else if (strcmp(tok, "quiet") == 0 || strcmp(tok, "splash") == 0) {
             quiet_console = 1;
         }
+    }
+
+    if (strcmp(cfg->rootfstype, "squashfs") == 0) {
+        cfg->readonly = 1;
+        cfg->overlay_tmpfs = 1;
     }
 }
 
@@ -218,7 +235,7 @@ static int find_block_by_uevent(const char *want_partname,
         if (want_partname && want_partname[0]) {
             if (read_uevent_prop(uevent_path, "PARTNAME", partname,
                                  sizeof(partname)) == 0 &&
-                strcmp(partname, want_partname) == 0) {
+                strcasecmp(partname, want_partname) == 0) {
                 if (read_uevent_prop(uevent_path, "DEVNAME", devname,
                                      sizeof(devname)) == 0) {
                     snprintf(dev_out, dev_sz, "/dev/%s", devname);
@@ -285,10 +302,18 @@ static int resolve_host_partition(const struct cmdline_cfg *cfg,
                 return 0;
             }
         } else if (cfg->partlabel[0]) {
-            if (find_block_by_uevent(cfg->partlabel, NULL, dev_out, dev_sz) == 0 &&
-                access(dev_out, F_OK) == 0) {
-                snprintf(matched_label, lbl_sz, "%s", cfg->partlabel);
-                return 0;
+            char list_buf[128];
+            char *item, *save = NULL;
+            snprintf(list_buf, sizeof(list_buf), "%s", cfg->partlabel);
+            for (item = strtok_r(list_buf, ",", &save); item;
+                 item = strtok_r(NULL, ",", &save)) {
+                if (!item[0])
+                    continue;
+                if (find_block_by_uevent(item, NULL, dev_out, dev_sz) == 0 &&
+                    access(dev_out, F_OK) == 0) {
+                    snprintf(matched_label, lbl_sz, "%s", item);
+                    return 0;
+                }
             }
         } else {
             for (size_t k = 0; k < sizeof(default_labels) / sizeof(default_labels[0]); k++) {
@@ -325,7 +350,46 @@ static int locate_image_file(const struct cmdline_cfg *cfg, const char *mp,
     return -1;
 }
 
-static int setup_loop_image(const char *img_file, int rootpart,
+static int copy_file_to_ram(const char *src, const char *dst) {
+    int in_fd, out_fd;
+    unsigned char buf[1024 * 1024];
+    ssize_t nread;
+    unsigned long long total = 0;
+
+    in_fd = open(src, O_RDONLY);
+    if (in_fd < 0)
+        return -1;
+    out_fd = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out_fd < 0) {
+        close(in_fd);
+        return -1;
+    }
+
+    while ((nread = read(in_fd, buf, sizeof(buf))) > 0) {
+        ssize_t off = 0;
+        while (off < nread) {
+            ssize_t nw = write(out_fd, buf + off, (size_t)(nread - off));
+            if (nw < 0) {
+                if (errno == EINTR)
+                    continue;
+                close(in_fd);
+                close(out_fd);
+                return -1;
+            }
+            off += nw;
+        }
+        total += (unsigned long long)nread;
+    }
+
+    close(in_fd);
+    close(out_fd);
+    if (nread < 0)
+        return -1;
+    log_msg("Copied %s to RAM (%llu MiB)", src, total / (1024ULL * 1024ULL));
+    return 0;
+}
+
+static int setup_loop_image(const char *img_file, int rootpart, int readonly,
                             char *root_dev_out, size_t out_sz) {
     int ctl_fd, loop_nr, img_fd, loop_fd;
     char loop_dev[64];
@@ -344,11 +408,11 @@ static int setup_loop_image(const char *img_file, int rootpart,
     if (wait_for_node(loop_dev, 5000) < 0)
         die("Timed out waiting for %s", loop_dev);
 
-    img_fd = open(img_file, O_RDWR);
+    img_fd = open(img_file, readonly ? O_RDONLY : O_RDWR);
     if (img_fd < 0)
         die("Failed to open image %s: %s", img_file, strerror(errno));
 
-    loop_fd = open(loop_dev, O_RDWR);
+    loop_fd = open(loop_dev, readonly ? O_RDONLY : O_RDWR);
     if (loop_fd < 0)
         die("Failed to open %s: %s", loop_dev, strerror(errno));
 
@@ -357,7 +421,11 @@ static int setup_loop_image(const char *img_file, int rootpart,
 
     memset(&li, 0, sizeof(li));
     snprintf((char *)li.lo_file_name, LO_NAME_SIZE, "%.63s", img_file);
-    li.lo_flags = rootpart > 0 ? LO_FLAGS_PARTSCAN : 0;
+    li.lo_flags = 0;
+    if (readonly)
+        li.lo_flags |= LO_FLAGS_READ_ONLY;
+    if (rootpart > 0)
+        li.lo_flags |= LO_FLAGS_PARTSCAN;
     if (ioctl(loop_fd, LOOP_SET_STATUS64, &li) < 0)
         die("LOOP_SET_STATUS64 failed on %s: %s", loop_dev, strerror(errno));
 
@@ -384,6 +452,7 @@ int main(int argc, char **argv) {
     mkdir_p("/dev", 0755);
     mkdir_p("/proc", 0555);
     mkdir_p("/sys", 0555);
+    mkdir_p("/run", 0755);
     mkdir_p("/mnt/host", 0755);
     mkdir_p("/newroot", 0755);
 
@@ -445,17 +514,48 @@ int main(int argc, char **argv) {
         if (locate_image_file(&cfg, "/mnt/host", img_full, sizeof(img_full)) < 0)
             die("Could not locate disk image on %s", host_dev);
 
-        log_msg("Attaching loopback image: %s (rootpart=%d)", img_full, cfg.rootpart);
-        setup_loop_image(img_full, cfg.rootpart, root_dev, sizeof(root_dev));
+        if (cfg.copy2ram) {
+            mkdir_p("/run/ramimg", 0755);
+            if (mount("tmpfs", "/run/ramimg", "tmpfs", MS_NOSUID, "size=75%,mode=0755") < 0)
+                die("Failed to mount RAM tmpfs: %s", strerror(errno));
+            if (copy_file_to_ram(img_full, "/run/ramimg/root.img") < 0)
+                die("Failed to copy %s into RAM: %s", img_full, strerror(errno));
+            if (umount("/mnt/host") < 0)
+                log_msg("WARN: umount /mnt/host failed: %s", strerror(errno));
+            else
+                log_msg("Unmounted host partition %s (free for recovery writes)", host_dev);
+            direct_mode = 1;
+            snprintf(img_full, sizeof(img_full), "/run/ramimg/root.img");
+        }
+
+        log_msg("Attaching loopback image: %s (rootpart=%d, ro=%d)",
+                img_full, cfg.rootpart, cfg.readonly);
+        setup_loop_image(img_full, cfg.rootpart, cfg.readonly, root_dev, sizeof(root_dev));
     }
 
-    unsigned long mflags = cfg.readonly ? MS_RDONLY : 0;
-    if (mount(root_dev, "/newroot", cfg.rootfstype, mflags, NULL) < 0)
-        die("Failed to mount %s at /newroot (%s): %s",
-            root_dev, cfg.rootfstype, strerror(errno));
-
-    log_msg("Mounted rootfs %s (%s), switching root to /sbin/init...",
-            root_dev, cfg.readonly ? "ro" : "rw");
+    if (cfg.overlay_tmpfs) {
+        mkdir_p("/run/lower", 0755);
+        mkdir_p("/run/ovl", 0755);
+        if (mount(root_dev, "/run/lower", cfg.rootfstype, MS_RDONLY, NULL) < 0)
+            die("Failed to mount read-only lower %s (%s): %s",
+                root_dev, cfg.rootfstype, strerror(errno));
+        if (mount("tmpfs", "/run/ovl", "tmpfs", MS_NOSUID, "mode=0755") < 0)
+            die("Failed to mount overlay tmpfs: %s", strerror(errno));
+        mkdir_p("/run/ovl/upper", 0755);
+        mkdir_p("/run/ovl/work", 0755);
+        if (mount("overlay", "/newroot", "overlay", 0,
+                  "lowerdir=/run/lower,upperdir=/run/ovl/upper,workdir=/run/ovl/work") < 0)
+            die("Failed to mount overlayfs at /newroot: %s", strerror(errno));
+        log_msg("Mounted %s (%s) + tmpfs overlayfs, switching root to /sbin/init...",
+                root_dev, cfg.rootfstype);
+    } else {
+        unsigned long mflags = cfg.readonly ? MS_RDONLY : 0;
+        if (mount(root_dev, "/newroot", cfg.rootfstype, mflags, NULL) < 0)
+            die("Failed to mount %s at /newroot (%s): %s",
+                root_dev, cfg.rootfstype, strerror(errno));
+        log_msg("Mounted rootfs %s (%s), switching root to /sbin/init...",
+                root_dev, cfg.readonly ? "ro" : "rw");
+    }
 
     mount("/dev", "/newroot/dev", NULL, MS_MOVE, NULL);
     mount("/proc", "/newroot/proc", NULL, MS_MOVE, NULL);
